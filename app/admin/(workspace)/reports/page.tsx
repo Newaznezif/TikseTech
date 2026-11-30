@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { Download, FileBarChart2 } from 'lucide-react';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
 import { getAdminReportMetrics } from '@/lib/admin-reports';
+import { SectionLoadState } from '@/components/section-load-state';
 
 export const metadata = { title: 'Reports & analytics | TIKSE TECH' };
 
@@ -17,7 +18,8 @@ export default async function AdminReportsPage() {
     try {
         metrics = await getAdminReportMetrics();
     } catch (error) {
-        errorMessage = error instanceof Error ? error.message : 'Report data could not be loaded.';
+        console.error('[admin-reports] Report metrics query failed:', error);
+        errorMessage = 'The report data could not be retrieved. Check administrator database permissions and reload this section.';
     }
 
     return (
@@ -41,10 +43,7 @@ export default async function AdminReportsPage() {
             </div>
 
             {errorMessage ? (
-                <div role="alert" className="mt-6 rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-900">
-                    <h2 className="font-bold">Reports are temporarily unavailable</h2>
-                    <p className="mt-1">{errorMessage}</p>
-                </div>
+                <div className="mt-6"><SectionLoadState title="Reports are temporarily unavailable" message={errorMessage} href="/admin/reports" linkLabel="Reload reports" /></div>
             ) : (
                 <div className="mt-7 grid gap-5 xl:grid-cols-2">
                     {sections.map((section) => {
