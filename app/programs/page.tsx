@@ -1,6 +1,7 @@
 import { Globe2 } from "lucide-react";
 import { listPrograms } from "@/lib/store";
 import { ProgramBrowser } from "@/components/programs/program-browser";
+import { SectionLoadState } from "@/components/section-load-state";
 
 export const metadata = {
     title: "Programs | TIKSE TECH",
@@ -8,7 +9,14 @@ export const metadata = {
 };
 
 export default async function ProgramsPage() {
-    const allPrograms = await listPrograms();
+    let allPrograms: Awaited<ReturnType<typeof listPrograms>> = [];
+    let loadFailed = false;
+    try {
+        allPrograms = await listPrograms();
+    } catch (error) {
+        console.error("[programs-page] Failed to load published programs:", error);
+        loadFailed = true;
+    }
     const programs = allPrograms.filter(program => !["DRAFT", "ARCHIVED"].includes(program.status));
 
     return (
@@ -22,7 +30,14 @@ export default async function ProgramsPage() {
                     <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-slate-200"><Globe2 className="h-4 w-4 text-cyan-300" aria-hidden="true" /> Remote · Worldwide</div>
                 </div>
             </section>
-            <ProgramBrowser programs={programs} />
+            {loadFailed ? (
+                <SectionLoadState
+                    title="Program listings could not be loaded"
+                    message="The program catalogue is still available, but its latest records could not be retrieved. Refresh this page to try again. Your account and application data are unaffected."
+                    href="/programs"
+                    linkLabel="Reload program catalogue"
+                />
+            ) : <ProgramBrowser programs={programs} />}
         </main>
     );
 }
