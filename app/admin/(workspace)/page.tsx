@@ -3,6 +3,7 @@ import { createProgram } from "@/actions/programs";
 import { getSessionUser, hasRequiredRole } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { redirect } from "next/navigation";
+import { SectionLoadState } from "@/components/section-load-state";
 
 export const metadata = { title: "Operations overview | TIKSE TECH" };
 
@@ -43,6 +44,7 @@ export default async function AdminDashboardPage() {
 
     const results = [profiles, applications, programsCount, openApplications, accepted, enrollments, certificates, programs, recentApplications];
     const queryError = results.find((result) => result.error)?.error;
+    if (queryError) console.error("[admin-dashboard] Data query failed:", queryError);
     const stats = {
         totalUsers: profiles.count ?? 0,
         totalApplicants: applications.count ?? 0,
@@ -74,7 +76,7 @@ export default async function AdminDashboardPage() {
                 </div>
             </section>
 
-            {queryError ? <div role="alert" className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Some live dashboard data could not be loaded. Check administrator database permissions and refresh the page. {queryError.message}</div> : null}
+            {queryError ? <div className="mt-6"><SectionLoadState title="Some operations data is unavailable" message="The administrator overview is available, but one or more live metrics could not be retrieved. Check database permissions and reload this section. Technical details have been recorded for support." href="/admin" linkLabel="Reload operations overview" /></div> : null}
 
             <section className="mt-7">
                 <div className="mb-4 flex items-end justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-700">Platform health</p><h2 className="mt-1 text-xl font-black text-slate-950">Key operating metrics</h2></div><span className="text-xs text-slate-500">Live database counts</span></div>
