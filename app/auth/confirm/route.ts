@@ -74,7 +74,7 @@ export async function GET(request: NextRequest) {
                 new URL('/forgot-password?error=link-invalid', origin).toString()
             );
         }
-    } catch (error) {
+    } catch {
         // Do not log request URLs, tokens, or user data from auth callbacks.
         console.error('[auth-confirm] Recovery callback failed.');
         response.headers.set(
