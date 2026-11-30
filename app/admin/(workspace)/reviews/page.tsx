@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { reviewAssignment } from '@/actions/assignments';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { SectionLoadState } from '@/components/section-load-state';
 
 export const metadata = { title: 'Assignment reviews | TIKSE TECH' };
 
@@ -11,7 +12,10 @@ export default async function AdminReviewsPage() {
     if (!hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) redirect('/dashboard');
     const admin = await createSupabaseServerClient();
     const { data: submissions, error } = await admin.from('assignment_submissions').select('*').order('submitted_at', { ascending: true });
-    if (error) throw new Error(error.message);
+    if (error) {
+        console.error('[admin-reviews] Submission query failed:', error);
+        return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Assignment reviews</h1><SectionLoadState title="Assignment submissions are unavailable" message="The review workspace is available, but submission records could not be retrieved. Check administrator database permissions and reload this section." href="/admin/reviews" linkLabel="Reload assignment reviews" /></main>;
+    }
     const applicantIds = [...new Set((submissions || []).map(s=>s.applicant_id))];
     const challengeIds = [...new Set((submissions || []).map(s=>s.challenge_id))];
     const [profilesResult, challengesResult] = await Promise.all([

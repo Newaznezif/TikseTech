@@ -3,11 +3,18 @@ import { notFound } from 'next/navigation';
 import { CalendarRange, CheckCircle2, Clock3, Globe2, Users } from 'lucide-react';
 
 import { getSessionUser } from '@/lib/session';
+import { SectionLoadState } from '@/components/section-load-state';
 import { canAccessProgramCommunity, getProgramBySlug } from '@/lib/store';
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
     const { slug } = await params;
-    const program = await getProgramBySlug(slug);
+    let program;
+    try {
+        program = await getProgramBySlug(slug);
+    } catch (error) {
+        console.error('[program-metadata] Failed to load program metadata:', error);
+        return { title: 'Program details | TIKSE TECH', description: 'Explore a TIKSE TECH learning program.' };
+    }
     if (!program) {
         return { title: 'Program Not Found | TIKSE TECH' };
     }
@@ -20,14 +27,37 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function ProgramDetailsPage({ params }: { params: Promise<{ slug: string }> }) {
     const { slug } = await params;
-    const program = await getProgramBySlug(slug);
+    let program;
+    try {
+        program = await getProgramBySlug(slug);
+    } catch (error) {
+        console.error('[program-details] Failed to load program:', error);
+        return (
+            <main className="container-shell py-12 sm:py-16">
+                <Link href="/programs" className="text-sm font-semibold text-blue-700">← Back to programs</Link>
+                <SectionLoadState
+                    title="Program details could not be loaded"
+                    message="This is the program details page. Its latest information is temporarily unavailable because the catalogue could not be reached. Your account and applications have not been changed."
+                    href={`/programs/${slug}`}
+                    linkLabel="Reload program details"
+                />
+            </main>
+        );
+    }
 
     if (!program) {
         notFound();
     }
 
     const session = await getSessionUser();
-    const communityAccess = session && session.profileId ? await canAccessProgramCommunity(program.id, session.profileId) : false;
+    let communityAccess = false;
+    if (session?.profileId) {
+        try {
+            communityAccess = await canAccessProgramCommunity(program.id, session.profileId);
+        } catch (error) {
+            console.error('[program-details] Could not check community access:', error);
+        }
+    }
 
     return (
         <div className="container-shell py-20">
