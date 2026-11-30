@@ -4,7 +4,6 @@ import { Award, BookOpenCheck, ClipboardList, Compass, Sparkles } from "lucide-r
 import { getSessionUser } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { isSupabaseConfigured, shouldUseLocalStore } from "@/lib/supabase";
-import { SectionLoadState } from "@/components/section-load-state";
 
 export const metadata = { title: "Participant dashboard | TIKSE TECH" };
 
@@ -92,6 +91,7 @@ export default async function DashboardPage() {
             <section className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {stats.map(({label,value,detail,icon:Icon})=><article key={label} className="surface-panel p-5"><div className="flex items-center justify-between"><p className="text-sm font-semibold text-slate-600">{label}</p><span className="rounded-xl bg-blue-50 p-2 text-blue-700"><Icon className="h-4 w-4" aria-hidden="true" /></span></div><p className="mt-3 text-3xl font-black tracking-tight text-slate-950 tabular-nums">{value}</p><p className="mt-1 text-xs text-slate-500">{detail}</p></article>)}
             </section>
+            {e.error || p.error ? <DashboardSectionNotice message="Some participant details or enrollment information could not be loaded. The rest of your dashboard is still available." /> : null}
 
             <div className="mt-7 grid gap-6 xl:grid-cols-2">
                 <section className="surface-panel overflow-hidden">
