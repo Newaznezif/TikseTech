@@ -2,12 +2,18 @@ import { redirect } from 'next/navigation';
 
 import { submitApplication } from '@/actions/applications';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
-import { listPrograms } from '@/lib/store';
+import { SectionLoadState } from '@/components/section-load-state';
+import { getProgramBySlug } from '@/lib/store';
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
     const { slug } = await params;
-    const program = (await listPrograms()).find((item) => item.slug === slug);
-    return { title: `Apply to ${program?.title || 'Program'} | TIKSE TECH` };
+    try {
+        const program = await getProgramBySlug(slug);
+        return { title: `Apply to ${program?.title || 'Program'} | TIKSE TECH` };
+    } catch (error) {
+        console.error('[program-application-metadata] Could not load program:', error);
+        return { title: 'Program application | TIKSE TECH' };
+    }
 }
 
 const educationOptions = ['High School', 'TVET / Technical Certificate', 'Certificate', 'Diploma', 'Bachelor’s Degree', 'Master’s Degree', 'Doctorate (PhD)', 'Other / Self-taught'];
@@ -31,7 +37,22 @@ export default async function ApplyToProgramPage({ params, searchParams }: { par
     // separate manager workspace and must never be shown the participant form.
     if (hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) redirect('/admin');
 
-    const program = (await listPrograms()).find((item) => item.slug === slug);
+    let program;
+    try {
+        program = await getProgramBySlug(slug);
+    } catch (loadError) {
+        console.error('[program-application] Could not load program:', loadError);
+        return (
+            <main className="container-shell py-12 sm:py-16">
+                <SectionLoadState
+                    title="Application details could not be loaded"
+                    message="This application form needs the selected program details. The program catalogue is temporarily unavailable; no application has been submitted and your account has not been changed."
+                    href={`/programs/${slug}/apply`}
+                    linkLabel="Reload application form"
+                />
+            </main>
+        );
+    }
     if (!program) redirect('/programs');
 
     return (

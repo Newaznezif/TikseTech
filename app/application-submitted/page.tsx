@@ -5,7 +5,14 @@ export const metadata = { title: 'Application received | TIKSE TECH' };
 
 export default async function ApplicationSubmittedPage({ searchParams }: { searchParams: Promise<{ program?: string }> }) {
     const { program: slug } = await searchParams;
-    const program = slug ? (await listPrograms()).find((item) => item.slug === slug) : null;
+    let program = null;
+    if (slug) {
+        try {
+            program = (await listPrograms()).find((item) => item.slug === slug) || null;
+        } catch (error) {
+            console.error('[application-submitted] Could not load program label:', error);
+        }
+    }
 
     return (
         <main className="container-shell py-20">
