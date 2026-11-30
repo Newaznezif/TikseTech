@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getSessionUser, hasRequiredRole } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { ParticipantsTable } from "@/components/admin/participants-table";
+import { SectionLoadState } from "@/components/section-load-state";
 
 export const metadata = { title: "Participant monitoring | TIKSE TECH" };
 
@@ -23,7 +24,10 @@ export default async function AdminParticipantsPage() {
   ]);
 
   const firstError = [profilesResult, applicationsResult, enrollmentsResult, submissionsResult, certificatesResult, completionsResult, programsResult].find((result) => result.error);
-  if (firstError?.error) throw new Error("Participant records could not be loaded: " + firstError.error.message);
+  if (firstError?.error) {
+    console.error("[admin-participants] Data query failed:", firstError.error);
+    return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Participant monitoring</h1><SectionLoadState title="Participant records are unavailable" message="This participant management page is available, but the latest records could not be retrieved. Check administrator database permissions and reload this section." href="/admin/participants" linkLabel="Reload participant records" /></main>;
+  }
 
   const profiles = profilesResult.data || [];
   const applications = applicationsResult.data || [];
