@@ -3,6 +3,7 @@ import Image from 'next/image';
 import { markCompletedAction, saveCertificateTemplateAction } from '@/actions/certificates';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { SectionLoadState } from '@/components/section-load-state';
 
 export const metadata = { title: 'Certificate studio | TIKSE TECH' };
 
@@ -28,10 +29,14 @@ export default async function AdminCertificatesPage({ searchParams }: { searchPa
     admin.from('certificates').select('id,participant_id,program_id,certificate_number,verification_code,status,issued_at')
   ]);
   if (programsResult.error || enrollmentsResult.error || acceptedResult.error || certificatesResult.error) {
-    throw new Error('Certificate management data could not be loaded.');
+    console.error('[admin-certificates] Certificate data query failed:', programsResult.error || enrollmentsResult.error || acceptedResult.error || certificatesResult.error);
+    return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Certificate studio</h1><SectionLoadState title="Certificate records are unavailable" message="The certificate studio is available, but its program, enrollment, or credential records could not be retrieved. Check administrator database permissions and reload this section." href="/admin/certificates" linkLabel="Reload certificate studio" /></main>;
   }
   const templateSchemaMissing = templatesResult.error?.code === '42P01';
-  if (templatesResult.error && !templateSchemaMissing) throw new Error('Certificate designs could not be loaded: ' + templatesResult.error.message);
+  if (templatesResult.error && !templateSchemaMissing) {
+    console.error('[admin-certificates] Certificate template query failed:', templatesResult.error);
+    return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Certificate studio</h1><SectionLoadState title="Certificate designs are unavailable" message="The certificate studio is available, but its design templates could not be retrieved. Reload this section or contact platform support." href="/admin/certificates" linkLabel="Reload certificate studio" /></main>;
+  }
 
   const programs = programsResult.data || [];
   const templates = new Map(((templatesResult.data || []) as Template[]).map(t => [t.program_id, t]));
@@ -53,7 +58,10 @@ export default async function AdminCertificatesPage({ searchParams }: { searchPa
     participantIds.length ? admin.from('profiles').select('id,full_name,email').in('id', participantIds) : Promise.resolve({ data: [], error: null }),
     programIds.length ? admin.from('programs').select('id,title,category').in('id', programIds) : Promise.resolve({ data: [], error: null })
   ]);
-  if (profilesResult.error || enrolledProgramsResult.error) throw new Error('Participant certificate records could not be loaded.');
+  if (profilesResult.error || enrolledProgramsResult.error) {
+    console.error('[admin-certificates] Participant credential query failed:', profilesResult.error || enrolledProgramsResult.error);
+    return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Certificate studio</h1><SectionLoadState title="Participant certificate records are unavailable" message="The certificate studio is available, but participant credential details could not be retrieved. Reload this section or contact platform support." href="/admin/certificates" linkLabel="Reload certificate studio" /></main>;
+  }
   const profiles = new Map((profilesResult.data || []).map(p => [p.id, p]));
   const enrolledPrograms = new Map((enrolledProgramsResult.data || []).map(p => [p.id, p]));
   const accepted = new Set((acceptedResult.data || []).map(a => a.applicant_id + '::' + a.program_id));
