@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { submitAssignment } from '@/actions/assignments';
 import { getSessionUser } from '@/lib/session';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { SectionLoadState } from '@/components/section-load-state';
 
 export const metadata = { title: 'My assignments | TIKSE TECH' };
 
@@ -13,8 +14,10 @@ export default async function MyAssignmentsPage() {
         supabase.from('challenge_documents').select('*').eq('is_published', true).order('created_at', { ascending: false }),
         supabase.from('assignment_submissions').select('*').eq('applicant_id', session.profileId).order('submitted_at', { ascending: false })
     ]);
-    if (challengeResult.error) throw new Error(challengeResult.error.message);
-    if (submissionResult.error) throw new Error(submissionResult.error.message);
+    if (challengeResult.error || submissionResult.error) {
+        console.error('[participant-assignments] Data query failed:', challengeResult.error || submissionResult.error);
+        return <main className="container-shell py-12"><h1 className="text-3xl font-black text-slate-950">Challenges & submissions</h1><SectionLoadState title="Assignment data is unavailable" message="Your assignment workspace is available, but challenge or submission records could not be retrieved. Your existing submissions have not been changed. Reload this section or contact support." href="/dashboard/assignments" linkLabel="Reload assignments" /></main>;
+    }
     const challenges = await Promise.all((challengeResult.data || []).map(async c=>{
         const signed = await supabase.storage.from('challenge-pdfs').createSignedUrl(c.file_path, 300);
         return {...c, downloadUrl:signed.data?.signedUrl || ''};
