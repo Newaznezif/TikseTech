@@ -3,6 +3,7 @@ import { saveParticipantAdminAction } from "@/actions/participants";
 import { notFound, redirect } from "next/navigation";
 import { getSessionUser, hasRequiredRole } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { SectionLoadState } from "@/components/section-load-state";
 
 export const metadata = { title: "Participant record | TIKSE TECH" };
 
@@ -36,7 +37,10 @@ export default async function ParticipantRecordPage({ params, searchParams }: { 
 
   if (!profileResult.data) notFound();
   const firstError = [applicationsResult, enrollmentsResult, submissionsResult, certificatesResult, completionsResult].find((result) => result.error);
-  if (firstError?.error) throw new Error("Participant record could not be loaded: " + firstError.error.message);
+  if (firstError?.error) {
+    console.error("[admin-participant-detail] Participant query failed:", firstError.error);
+    return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Participant record</h1><SectionLoadState title="Participant record is unavailable" message="This participant detail page is available, but the selected account records could not be retrieved. No participant data has been changed. Reload this section." href={`/admin/participants/${id}`} linkLabel="Reload participant record" /></main>;
+  }
 
   const applications = applicationsResult.data || [];
   const enrollments = enrollmentsResult.data || [];
@@ -49,7 +53,10 @@ export default async function ParticipantRecordPage({ params, searchParams }: { 
     programIds.length ? admin.from("programs").select("id, title").in("id", programIds) : Promise.resolve({ data: [], error: null }),
     challengeIds.length ? admin.from("challenge_documents").select("id, title").in("id", challengeIds) : Promise.resolve({ data: [], error: null })
   ]);
-  if (programsResult.error || challengesResult.error) throw new Error("Program or challenge details could not be loaded.");
+  if (programsResult.error || challengesResult.error) {
+    console.error("[admin-participant-detail] Program or challenge query failed:", programsResult.error || challengesResult.error);
+    return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Participant record</h1><SectionLoadState title="Learning details are unavailable" message="The participant record is available, but related program or challenge details could not be retrieved. Reload this section." href={`/admin/participants/${id}`} linkLabel="Reload participant record" /></main>;
+  }
   const programNames = new Map((programsResult.data || []).map((item) => [item.id, item.title]));
   const challengeNames = new Map((challengesResult.data || []).map((item) => [item.id, item.title]));
   const person = profileResult.data;
