@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { reviewApplication } from '@/actions/application-review';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { SectionLoadState } from '@/components/section-load-state';
 
 export const metadata = { title: 'Application review | TIKSE TECH' };
 
@@ -15,18 +16,20 @@ export default async function AdminApplicationsPage() {
     const supabase = await createSupabaseServerClient();
     const { data: applications, error } = await supabase.from('applications').select('*').order('submitted_at', { ascending: false });
     if (error) {
-        return <main className="container-shell py-12"><div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-900"><h1 className="text-2xl font-bold">Applications could not be loaded</h1><p className="mt-2 text-sm">{error.message}</p><p className="mt-2 text-sm">Confirm that this signed-in account has the ADMIN role and that the applications admin-read policy is enabled.</p></div></main>;
+        console.error("[admin-applications] Application query failed:", error);
+        return <main className="container-shell py-12"><h1 className="text-3xl font-black text-slate-950">Applicant review</h1><SectionLoadState title="Application records are unavailable" message="The applicant review page is available, but application records could not be retrieved. Confirm administrator access and database permissions, then reload this section. No application records have been changed." href="/admin/applications" linkLabel="Reload applicant review" /></main>;
     }
 
     const programIds = [...new Set((applications || []).map((application) => application.program_id))];
     const { data: programs, error: programsError } = programIds.length
         ? await supabase.from('programs').select('id,title,category').in('id', programIds)
         : { data: [], error: null };
+    if (programsError) console.error("[admin-applications] Program metadata query failed:", programsError);
     const programMap = new Map((programs || []).map((program) => [program.id, program]));
 
     return <main className="container-shell py-12">
         <div className="mb-9"><p className="text-xs font-bold uppercase tracking-[0.22em] text-blue-700">Admissions</p><h1 className="mt-2 text-4xl font-black text-slate-950">Applicant review</h1><p className="mt-2 text-slate-600">Review candidate details, make an admission decision, and provide feedback.</p></div>
-        {programsError ? <p role="alert" className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Program details could not be loaded: {programsError.message}</p> : null}
+        {programsError ? <p role="alert" className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Some related program details could not be loaded. Applicant records remain available. Reload this section to retry.</p> : null}
         <div className="space-y-5">{applications?.length ? applications.map((application) => {
             const program = programMap.get(application.program_id);
             return <article key={application.id} className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
