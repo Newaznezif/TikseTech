@@ -8,6 +8,10 @@ import { SectionLoadState } from "@/components/section-load-state";
 
 export const metadata = { title: "Participant dashboard | TIKSE TECH" };
 
+function DashboardSectionNotice({ message }: { message: string }) {
+    return <p role="status" className="m-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">{message}</p>;
+}
+
 function statusStyle(status: string) {
     if (["ACTIVE", "COMPLETED", "ACCEPTED"].includes(status)) return "bg-emerald-50 text-emerald-700";
     if (["SUBMITTED", "UNDER_REVIEW", "ENROLLED"].includes(status)) return "bg-blue-50 text-blue-700";
@@ -36,16 +40,26 @@ export default async function DashboardPage() {
             supabase.from("profiles").select("participant_number").eq("id", session.profileId).maybeSingle(),
             supabase.from("announcements").select("id,title,message,created_at").order("created_at", { ascending: false }).limit(4)
         ]);
-        if (a.error || e.error || c.error || s.error || p.error || n.error) {
-            console.error("[participant-dashboard] Data query failed:", a.error || e.error || c.error || s.error || p.error || n.error);
-            return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Participant dashboard</h1><SectionLoadState title="Your dashboard data is unavailable" message="Your participant workspace is available, but some account records could not be retrieved. Your saved information has not been changed. Reload this section or contact support if the issue continues." href="/dashboard" linkLabel="Reload dashboard" /></main>;
+        const queryResults = [
+            ["applications", a.error],
+            ["enrollments", e.error],
+            ["certificates", c.error],
+            ["assignment submissions", s.error],
+            ["participant profile", p.error],
+            ["announcements", n.error]
+        ] as const;
+        for (const [section, error] of queryResults) {
+            if (error) console.error(`[participant-dashboard] ${section} query failed:`, error);
         }
-        applications = a.data || [];
-        enrollments = e.data || [];
-        certificates = c.data || [];
-        submissions = s.data || [];
-        participantNumber = p.data?.participant_number || "";
-        announcements = n.data || [];
+
+        // Keep healthy dashboard sections visible when an unrelated table or
+        // relationship is unavailable. A failed query must not blank the entire workspace.
+        applications = a.error ? [] : (a.data || []);
+        enrollments = e.error ? [] : (e.data || []);
+        certificates = c.error ? [] : (c.data || []);
+        submissions = s.error ? [] : (s.data || []);
+        participantNumber = p.error ? "" : (p.data?.participant_number || "");
+        announcements = n.error ? [] : (n.data || []);
     }
 
     const activeEnrollments = enrollments.filter(item => ["ENROLLED", "ACTIVE"].includes(item.status)).length;
@@ -82,23 +96,23 @@ export default async function DashboardPage() {
             <div className="mt-7 grid gap-6 xl:grid-cols-2">
                 <section className="surface-panel overflow-hidden">
                     <div className="flex items-center justify-between gap-3 border-b border-slate-100 p-5 sm:p-6"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-700">Admissions</p><h2 className="mt-1 text-xl font-black text-slate-950">My applications</h2></div><Link href="/programs" className="text-sm font-semibold text-blue-700 hover:underline">Explore programs →</Link></div>
-                    {applications.length ? <div className="divide-y divide-slate-100">{applications.slice(0,5).map(item=><div key={item.id} className="flex flex-wrap items-center justify-between gap-3 p-5"><div className="min-w-0"><p className="truncate text-sm font-bold text-slate-900">{item.programs?.[0]?.title || "Program application"}</p><p className="mt-1 text-xs text-slate-500">Submitted {new Date(item.submitted_at).toLocaleDateString()}</p></div><span className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${statusStyle(item.status)}`}>{item.status.replaceAll("_"," ")}</span></div>)}</div> : <div className="p-8 text-center"><p className="font-semibold text-slate-700">Your next opportunity starts here</p><p className="mt-1 text-sm text-slate-500">You have not applied to a program yet.</p><Link href="/programs" className="mt-4 inline-flex rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white">Browse programs</Link></div>}
+                    {a.error ? <DashboardSectionNotice message="Your application records could not be loaded. Other dashboard sections remain available." /> : null}\n                    {applications.length ? <div className="divide-y divide-slate-100">{applications.slice(0,5).map(item=><div key={item.id} className="flex flex-wrap items-center justify-between gap-3 p-5"><div className="min-w-0"><p className="truncate text-sm font-bold text-slate-900">{item.programs?.[0]?.title || "Program application"}</p><p className="mt-1 text-xs text-slate-500">Submitted {new Date(item.submitted_at).toLocaleDateString()}</p></div><span className={`rounded-full px-3 py-1.5 text-[11px] font-bold ${statusStyle(item.status)}`}>{item.status.replaceAll("_"," ")}</span></div>)}</div> : <div className="p-8 text-center"><p className="font-semibold text-slate-700">Your next opportunity starts here</p><p className="mt-1 text-sm text-slate-500">You have not applied to a program yet.</p><Link href="/programs" className="mt-4 inline-flex rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white">Browse programs</Link></div>}
                 </section>
 
                 <section className="surface-panel overflow-hidden">
                     <div className="flex items-center justify-between gap-3 border-b border-slate-100 p-5 sm:p-6"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-teal-700">Learning progress</p><h2 className="mt-1 text-xl font-black text-slate-950">Assignment activity</h2></div><Link href="/dashboard/assignments" className="text-sm font-semibold text-blue-700 hover:underline">Open workspace →</Link></div>
-                    {submissions.length ? <div className="divide-y divide-slate-100">{submissions.slice(0,5).map(item=><div key={item.id} className="flex flex-wrap items-center justify-between gap-3 p-5"><div><p className="text-sm font-bold text-slate-900">Assignment submission</p><p className="mt-1 text-xs text-slate-500">{new Date(item.submitted_at).toLocaleDateString()}</p></div><div className="text-right"><p className="text-sm font-bold text-slate-900">{item.score === null ? "Not scored" : `${item.score} / ${item.max_score}`}</p><span className={`text-[11px] font-bold ${statusStyle(item.status)} rounded-full px-2.5 py-1`}>{item.status.replaceAll("_"," ")}</span></div></div>)}</div> : <div className="p-8 text-center"><p className="font-semibold text-slate-700">No submissions recorded</p><p className="mt-1 text-sm text-slate-500">Published challenges and your submission history appear here.</p><Link href="/dashboard/assignments" className="mt-4 inline-flex text-sm font-semibold text-blue-700 hover:underline">View challenges →</Link></div>}
+                    {s.error ? <DashboardSectionNotice message="Your assignment activity could not be loaded. You can still use the other dashboard sections." /> : null}\n                    {submissions.length ? <div className="divide-y divide-slate-100">{submissions.slice(0,5).map(item=><div key={item.id} className="flex flex-wrap items-center justify-between gap-3 p-5"><div><p className="text-sm font-bold text-slate-900">Assignment submission</p><p className="mt-1 text-xs text-slate-500">{new Date(item.submitted_at).toLocaleDateString()}</p></div><div className="text-right"><p className="text-sm font-bold text-slate-900">{item.score === null ? "Not scored" : `${item.score} / ${item.max_score}`}</p><span className={`text-[11px] font-bold ${statusStyle(item.status)} rounded-full px-2.5 py-1`}>{item.status.replaceAll("_"," ")}</span></div></div>)}</div> : <div className="p-8 text-center"><p className="font-semibold text-slate-700">No submissions recorded</p><p className="mt-1 text-sm text-slate-500">Published challenges and your submission history appear here.</p><Link href="/dashboard/assignments" className="mt-4 inline-flex text-sm font-semibold text-blue-700 hover:underline">View challenges →</Link></div>}
                 </section>
             </div>
 
             <section className="surface-panel mt-6 p-5 sm:p-6">
                 <div className="flex items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-teal-700">Platform updates</p><h2 className="mt-1 text-xl font-black text-slate-950">Latest announcements</h2></div><span className="text-xs font-semibold text-slate-500">Official updates</span></div>
-                <div className="mt-4 grid gap-3 md:grid-cols-2">{announcements.length ? announcements.map(item=><article key={item.id} className="rounded-xl border border-slate-100 bg-slate-50 p-4"><div className="flex flex-wrap items-start justify-between gap-2"><h3 className="font-semibold text-slate-900">{item.title}</h3><time className="text-xs text-slate-500">{new Date(item.created_at).toLocaleDateString()}</time></div><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-600">{item.message}</p></article>) : <p className="rounded-xl border border-dashed border-slate-300 p-5 text-sm text-slate-500 md:col-span-2">There are no new platform announcements.</p>}</div>
+                <div className="mt-4 grid gap-3 md:grid-cols-2">{n.error ? <DashboardSectionNotice message="Platform announcements are temporarily unavailable." /> : null}{announcements.length ? announcements.map(item=><article key={item.id} className="rounded-xl border border-slate-100 bg-slate-50 p-4"><div className="flex flex-wrap items-start justify-between gap-2"><h3 className="font-semibold text-slate-900">{item.title}</h3><time className="text-xs text-slate-500">{new Date(item.created_at).toLocaleDateString()}</time></div><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-600">{item.message}</p></article>) : <p className="rounded-xl border border-dashed border-slate-300 p-5 text-sm text-slate-500 md:col-span-2">There are no new platform announcements.</p>}</div>
             </section>
 
             <section className="surface-panel mt-6 p-5 sm:p-6">
                 <div className="flex items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-700">Credentials</p><h2 className="mt-1 text-xl font-black text-slate-950">My certificates</h2></div><span className="text-xs text-slate-500">{certificates.length} active</span></div>
-                <div className="mt-4 grid gap-3 md:grid-cols-2">{certificates.length ? certificates.map(item=><article key={item.id} className="rounded-xl border border-slate-100 p-4"><p className="font-bold text-slate-900">{item.certificate_title}</p><p className="mt-1 text-xs text-slate-500">Issued {new Date(item.issued_at).toLocaleDateString()}</p><div className="mt-3 flex flex-wrap gap-4"><Link href={`/certificates/verify/${item.verification_code}`} className="text-sm font-semibold text-blue-700 underline underline-offset-4">Verify certificate</Link><Link href={`/certificates/download/${item.verification_code}`} className="text-sm font-semibold text-blue-700 underline underline-offset-4">Download PDF</Link></div></article>) : <p className="text-sm text-slate-500 md:col-span-2">Certificates appear here after you complete the required program work and an administrator issues your credential.</p>}</div>
+                <div className="mt-4 grid gap-3 md:grid-cols-2">{c.error ? <DashboardSectionNotice message="Your certificate records could not be loaded." /> : null}{certificates.length ? certificates.map(item=><article key={item.id} className="rounded-xl border border-slate-100 p-4"><p className="font-bold text-slate-900">{item.certificate_title}</p><p className="mt-1 text-xs text-slate-500">Issued {new Date(item.issued_at).toLocaleDateString()}</p><div className="mt-3 flex flex-wrap gap-4"><Link href={`/certificates/verify/${item.verification_code}`} className="text-sm font-semibold text-blue-700 underline underline-offset-4">Verify certificate</Link><Link href={`/certificates/download/${item.verification_code}`} className="text-sm font-semibold text-blue-700 underline underline-offset-4">Download PDF</Link></div></article>) : <p className="text-sm text-slate-500 md:col-span-2">Certificates appear here after you complete the required program work and an administrator issues your credential.</p>}</div>
             </section>
         </main>
     );
