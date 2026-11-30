@@ -4,6 +4,7 @@ import { Award, BookOpenCheck, ClipboardList, Compass, Sparkles } from "lucide-r
 import { getSessionUser } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { isSupabaseConfigured, shouldUseLocalStore } from "@/lib/supabase";
+import { SectionLoadState } from "@/components/section-load-state";
 
 export const metadata = { title: "Participant dashboard | TIKSE TECH" };
 
@@ -35,7 +36,10 @@ export default async function DashboardPage() {
             supabase.from("profiles").select("participant_number").eq("id", session.profileId).maybeSingle(),
             supabase.from("announcements").select("id,title,message,created_at").order("created_at", { ascending: false }).limit(4)
         ]);
-        if (a.error || e.error || c.error || s.error || p.error || n.error) throw new Error("Your dashboard data could not be loaded. Please refresh or contact support.");
+        if (a.error || e.error || c.error || s.error || p.error || n.error) {
+            console.error("[participant-dashboard] Data query failed:", a.error || e.error || c.error || s.error || p.error || n.error);
+            return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Participant dashboard</h1><SectionLoadState title="Your dashboard data is unavailable" message="Your participant workspace is available, but some account records could not be retrieved. Your saved information has not been changed. Reload this section or contact support if the issue continues." href="/dashboard" linkLabel="Reload dashboard" /></main>;
+        }
         applications = a.data || [];
         enrollments = e.data || [];
         certificates = c.data || [];
