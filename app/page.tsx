@@ -5,9 +5,17 @@ import { BriefcaseBusiness, CheckCircle2, Globe2, GraduationCap, ShieldCheck, Us
 import { Button } from '@/components/ui/button';
 import { listPrograms } from '@/lib/store';
 import { getSupabaseAdminClient } from '@/lib/supabase';
+import { SectionLoadState } from '@/components/section-load-state';
 
 export default async function HomePage() {
-    const allPrograms = await listPrograms();
+    let allPrograms: Awaited<ReturnType<typeof listPrograms>> = [];
+    let programsUnavailable = false;
+    try {
+        allPrograms = await listPrograms();
+    } catch (error) {
+        console.error('[home-page] Failed to load program catalogue:', error);
+        programsUnavailable = true;
+    }
     const programs = allPrograms.filter((program) => ['OPEN', 'IN_PROGRESS'].includes(program.status)).slice(0, 3);
     const certificatePrograms = allPrograms.filter((program) => !['DRAFT', 'ARCHIVED'].includes(program.status));
     const admin = getSupabaseAdminClient();
@@ -31,6 +39,16 @@ export default async function HomePage() {
 
     return (
         <div>
+            {programsUnavailable ? (
+                <div className="container-shell pt-6">
+                    <SectionLoadState
+                        title="Program information is temporarily unavailable"
+                        message="The TIKSE TECH homepage is available. We could not retrieve the latest program records, but you can continue exploring the platform and retry the catalogue."
+                        href="/"
+                        linkLabel="Reload homepage"
+                    />
+                </div>
+            ) : null}
             <section className="bg-[radial-gradient(circle_at_top,_#eff6ff,_#f8fafc_55%,_#ffffff)]">
                 <div className="container-shell grid gap-12 py-20 lg:grid-cols-[1.25fr_0.75fr] lg:items-center">
                     <div>
