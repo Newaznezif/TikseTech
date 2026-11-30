@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, Globe2, Menu, X } from "lucide-react";
+import { ArrowRight, Menu, X } from "lucide-react";
 import { AccountMenu } from "@/components/account-menu";
 import { buttonVariants } from "@/components/ui/button";
 
@@ -41,9 +41,15 @@ export function SiteHeaderClient({
                 </nav>
 
                 <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-                    <div className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 xl:flex">
-                        <Globe2 className="h-4 w-4 text-blue-600" aria-hidden="true" />
-                        Remote · Worldwide
+                    <div
+                        className="hidden items-center gap-2 rounded-full border border-emerald-200/80 bg-emerald-50/70 px-3 py-2 text-xs font-semibold text-slate-700 xl:flex"
+                        aria-label="Remote · Worldwide"
+                    >
+                        <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
+                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+                            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.75)]" />
+                        </span>
+                        <span>Remote · Worldwide</span>
                     </div>
                     {session ? (
                         <AccountMenu name={session.name} email={session.email} role={session.role} dashboardHref={dashboardHref} />
