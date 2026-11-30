@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { createChallengeDocument } from '@/actions/assignments';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { SectionLoadState } from '@/components/section-load-state';
 
 export const metadata = { title: 'Challenge library | TIKSE TECH' };
 
@@ -14,8 +15,10 @@ export default async function AdminChallengesPage() {
         admin.from('programs').select('id, title').order('created_at', { ascending: false }),
         admin.from('challenge_documents').select('*').order('created_at', { ascending: false })
     ]);
-    if (programsResult.error) throw new Error('Programs could not be loaded: ' + programsResult.error.message);
-    if (result.error) throw new Error(result.error.message);
+    if (programsResult.error || result.error) {
+        console.error('[admin-challenges] Data query failed:', programsResult.error || result.error);
+        return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Challenge library</h1><SectionLoadState title="Challenge data is unavailable" message="The challenge library page is available, but its program or challenge records could not be retrieved. Check administrator database permissions and reload this section." href="/admin/challenges" linkLabel="Reload challenge library" /></main>;
+    }
     const programs = programsResult.data || [];
     const challenges = await Promise.all((result.data || []).map(async (item) => {
         const signed = await admin.storage.from('challenge-pdfs').createSignedUrl(item.file_path, 300);
