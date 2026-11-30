@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { EmailOtpType } from '@supabase/supabase-js';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { appUrl } from '@/lib/env';
 
 export async function GET(request: Request) {
     const requestUrl = new URL(request.url);
@@ -8,7 +9,8 @@ export async function GET(request: Request) {
     const tokenHash = requestUrl.searchParams.get('token_hash');
     const type = requestUrl.searchParams.get('type') as EmailOtpType | null;
     const next = requestUrl.searchParams.get('next') === '/update-password' ? '/update-password' : '/dashboard';
-    const origin = requestUrl.origin;
+    // Never let a production auth callback redirect users to a stale localhost host.
+    const origin = process.env.NODE_ENV === 'production' ? new URL(appUrl).origin : requestUrl.origin;
 
     if (requestUrl.searchParams.has('error') || requestUrl.searchParams.has('error_code')) {
         return NextResponse.redirect(new URL('/forgot-password?error=link-invalid', origin));
