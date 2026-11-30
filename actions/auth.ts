@@ -211,7 +211,11 @@ export async function requestPasswordReset(formData: FormData) {
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) redirect('/forgot-password?error=invalid-email');
     if (!isSupabaseConfigured() || shouldUseLocalStore()) redirect('/forgot-password?error=unavailable');
     const supabase = await createSupabaseServerClient();
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${appUrl}/auth/callback?next=/update-password` });
+    const recoveryRedirect = new URL('/auth/confirm', appUrl);
+    recoveryRedirect.searchParams.set('next', '/update-password');
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: recoveryRedirect.toString()
+    });
     if (error) {
         const message = error.message.toLowerCase();
         if (message.includes('rate limit') || error.code === 'over_email_send_rate_limit') redirect('/forgot-password?error=rate-limit');
