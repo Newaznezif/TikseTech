@@ -75,10 +75,8 @@ export async function GET(request: NextRequest) {
             );
         }
     } catch (error) {
-        console.error(
-            '[auth-confirm] Recovery callback failed:',
-            error instanceof Error ? error.message : 'Unknown callback error'
-        );
+        // Do not log request URLs, tokens, or user data from auth callbacks.
+        console.error('[auth-confirm] Recovery callback failed.');
         response.headers.set(
             'Location',
             new URL('/forgot-password?error=link-invalid', origin).toString()
