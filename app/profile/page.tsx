@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { updateOwnProfile } from "@/actions/profile";
 import { getSessionUser } from "@/lib/session";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { SectionLoadState } from "@/components/section-load-state";
 
 export const metadata = { title: "My Profile | TIKSE TECH" };
 
@@ -26,7 +27,10 @@ export default async function ProfilePage({ searchParams }: { searchParams?: Pro
   const { data: profile, error } = await supabase.from("profiles")
     .select("full_name,email,country,timezone,short_bio,education,experience,skills,github,linkedin,portfolio,website,participant_number")
     .eq("id", session.profileId).maybeSingle();
-  if (error || !profile) throw new Error("Your profile could not be loaded. Please refresh or contact support.");
+  if (error || !profile) {
+    console.error("[participant-profile] Profile query failed:", error);
+    return <main className="container-shell py-10 sm:py-12"><div className="mx-auto max-w-4xl"><h1 className="text-3xl font-black tracking-tight text-slate-950">Profile</h1><SectionLoadState title="Profile information is unavailable" message="Your profile page is available, but your account details could not be retrieved. Your saved profile has not been changed. Reload this section or contact support." href="/profile" linkLabel="Reload profile" /></div></main>;
+  }
   const selectedSkills = Array.isArray(profile.skills) ? profile.skills : [];
 
   return <main className="container-shell py-10 sm:py-12">
