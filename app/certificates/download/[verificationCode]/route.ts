@@ -39,7 +39,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ver
         signatureImage = signature;
         stampImage = stamp;
         tikseLogoImage = tikseLogo;
-        partnerLogoImages = partners.filter((item): item is Buffer => Boolean(item));
+        partnerLogoImages = partners.filter((item) => item !== null);
     } catch {
         return new Response('Certificate signature assets could not be loaded.', { status: 500 });
     }
