@@ -5,10 +5,37 @@ import { createProgram, updateProgram } from '@/actions/programs';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
 import { SectionLoadState } from '@/components/section-load-state';
+import { ProgramChoiceField } from './program-choice-field';
 
 export const metadata = { title: 'Program management | TIKSE TECH' };
 
 const statuses = ['DRAFT', 'OPEN', 'IN_PROGRESS', 'CLOSED', 'COMPLETED', 'ARCHIVED'];
+
+const suggestedProgramTitles = [
+    'Digital Skills Fellowship',
+    'Technology Internship Program',
+    'Software Development Bootcamp',
+    'Cybersecurity Training Program',
+    'Artificial Intelligence Program',
+    'Data Analytics Training Program',
+    'Web Development Fellowship',
+    'Networking and Cloud Program',
+    'UI/UX Design Program',
+    'IT Support Training Program'
+];
+
+const programCategories = [
+    'Programming / Software Development',
+    'Cybersecurity',
+    'Computer Networking',
+    'Artificial Intelligence',
+    'Cloud & DevOps',
+    'Data & Analytics',
+    'IT & Systems',
+    'UI/UX and Digital Technology',
+    'Digital Skills',
+    'Technology & Innovation'
+];
 
 function dateValue(value: string | null) {
     return value ? value.slice(0, 10) : '';
@@ -50,8 +77,8 @@ export default async function AdminProgramsPage({ searchParams }: { searchParams
                     <div><h2 className="text-lg font-black text-slate-950">Create a program</h2><p className="mt-1 text-sm text-slate-500">New records start as drafts unless you explicitly publish them.</p></div>
                 </div>
                 <form action={createProgram} className="grid gap-4 sm:grid-cols-2">
-                    <label className="text-sm font-semibold text-slate-700">Program title<input name="title" required minLength={3} maxLength={120} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal" placeholder="e.g. Digital Skills Fellowship" /></label>
-                    <label className="text-sm font-semibold text-slate-700">Category<input name="category" required minLength={2} maxLength={80} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal" placeholder="e.g. Software Development" /></label>
+                    <ProgramChoiceField label="Program title" name="title" options={[...new Set([...suggestedProgramTitles, ...programs.map((program) => program.title)])]} placeholder="Select a program title" customPlaceholder="Enter a custom program title" />
+                    <ProgramChoiceField label="Category" name="category" options={programCategories} placeholder="Select a category" customPlaceholder="Enter a custom category" />
                     <label className="text-sm font-semibold text-slate-700 sm:col-span-2">Short description<input name="shortDescription" required minLength={10} maxLength={220} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal" /></label>
                     <label className="text-sm font-semibold text-slate-700 sm:col-span-2">Full description<textarea name="description" required minLength={20} rows={3} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal" /></label>
                     <label className="text-sm font-semibold text-slate-700">Duration<input name="duration" required minLength={2} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 font-normal" placeholder="e.g. 8 Weeks" /></label>
