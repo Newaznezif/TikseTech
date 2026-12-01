@@ -18,6 +18,7 @@ const messages: Record<string, { type: 'success' | 'error'; text: string }> = {
   'email': { type: 'error', text: 'Enter a valid email address.' },
   'email-unchanged': { type: 'error', text: 'The new email address is the same as your current address.' },
   'email-update': { type: 'error', text: 'The email change could not be started. The address may already be in use, or email delivery may be unavailable.' },
+  'email-verification': { type: 'error', text: 'The email confirmation link could not be verified. Request a new email change and use the latest confirmation message.' },
   'current-required': { type: 'error', text: 'Enter your current password to confirm this change.' },
   'current-password': { type: 'error', text: 'The current password is incorrect.' },
   'weak-password': { type: 'error', text: 'Use a new password with at least 10 characters.' },
