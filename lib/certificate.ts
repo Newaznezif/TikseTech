@@ -86,7 +86,7 @@ export async function generateCertificatePdf({
         if (tikseLogoImage) { try { doc.image(tikseLogoImage, 60, 48, { fit: [70, 48], align: 'center', valign: 'center' }); } catch { /* ignore malformed optional logo */ } }
         if (partnerLogoImages?.length) {
             partnerLogoImages.slice(0, 6).forEach((logo, index) => {
-                try { doc.image(logo, 690 - (Math.min(partnerLogoImages.length, 6) - 1) * 38 + index * 76, 48, { fit: [62, 42], align: 'center', valign: 'center' }); } catch { /* ignore malformed optional partner logo */ }
+                try { doc.image(logo, 500 + index * 55, 48, { fit: [62, 42], align: 'center', valign: 'center' }); } catch { /* ignore malformed optional partner logo */ }
             });
         }
         doc.fillColor(primary).font('Helvetica-Bold').fontSize(19).text(issuer.toUpperCase(), 70, 62, { width: 700, align: 'center', characterSpacing: 3 });
