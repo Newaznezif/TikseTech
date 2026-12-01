@@ -27,7 +27,17 @@ export async function middleware(request: NextRequest) {
         }
     });
 
-    await supabase.auth.getUser();
+    // Middleware refreshes the Supabase session, but it must never take the
+    // entire application offline when the Auth endpoint is temporarily unreachable.
+    // Protected pages and server actions still perform their own authorization checks.
+    try {
+        await supabase.auth.getUser();
+    } catch (error) {
+        console.error('[middleware] Supabase session refresh failed:', {
+            name: error instanceof Error ? error.name : 'UnknownError'
+        });
+    }
+
     return response;
 }
 
