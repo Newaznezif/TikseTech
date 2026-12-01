@@ -11,6 +11,7 @@ const challengeMessages: Record<string, string> = {
     program: 'The selected program could not be found. Refresh the page and choose an existing program.',
     storage: 'The PDF could not be uploaded to private storage. Check the file and try again.',
     save: 'The PDF was uploaded, but its challenge record could not be saved. The temporary upload was cleaned up; try again.',
+    configuration: 'The upload service could not initialize. Refresh the page and sign in again; if this continues, contact the administrator.',
     unexpected: 'The upload could not be completed because of an unexpected server error. No success was reported; check the file and retry.',
 };
 
