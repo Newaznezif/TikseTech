@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
     Activity, Award, BarChart3, BookOpen, BookOpenCheck, ClipboardList, FileCheck2,
-    LayoutDashboard, Users
+    LayoutDashboard, Users, UserRound
 } from "lucide-react";
 
 const items = [
@@ -16,7 +16,8 @@ const items = [
     { href: "/admin/challenges", label: "Challenges", icon: FileCheck2 },
     { href: "/admin/certificates", label: "Certificates", icon: Award },
     { href: "/admin/reports", label: "Reports & analytics", icon: BarChart3 },
-    { href: "/admin/activity", label: "Activity & notices", icon: Activity }
+    { href: "/admin/activity", label: "Activity & notices", icon: Activity },
+    { href: "/admin/account", label: "Profile & security", icon: UserRound }
 ];
 
 export function AdminNavigation() {
