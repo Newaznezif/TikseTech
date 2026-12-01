@@ -1,7 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AdminNavigation } from "@/components/admin/admin-navigation";\nimport { logoutAdminUser } from "@/actions/auth";
+import { AdminNavigation } from "@/components/admin/admin-navigation";
+import { logoutAdminUser } from "@/actions/auth";
 import { getSessionUser, hasRequiredRole } from "@/lib/session";
 
 export default async function AdminWorkspaceLayout({ children }: { children: React.ReactNode }) {
