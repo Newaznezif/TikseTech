@@ -29,25 +29,26 @@ export async function saveCertificateTemplateAction(formData: FormData) {
     const signatureText = String(formData.get('signatureText') || signerName).trim().slice(0, 100);
     const primaryColor = String(formData.get('primaryColor') || '#123b68');
     const accentColor = String(formData.get('accentColor') || '#c49a45');
+    const frameStyle = String(formData.get('frameStyle') || 'classic');
     const showOnHomepage = formData.get('showOnHomepage') === 'on';
 
     if (!programId || !signerName || !signatureText) redirectWithError('required');
     if (!/^#[0-9a-fA-F]{6}$/.test(primaryColor) || !/^#[0-9a-fA-F]{6}$/.test(accentColor)) redirectWithError('colors');
+    if (!['classic', 'minimal', 'ornate', 'modern', 'academic'].includes(frameStyle)) redirectWithError('frame');
 
     const supabase = await createSupabaseServerClient();
     const { data: program, error: programError } = await supabase.from('programs').select('id').eq('id', programId).maybeSingle();
     if (programError || !program) redirectWithError('program');
 
     const { data: existing, error: existingError } = await supabase.from('certificate_templates')
-        .select('signature_image_path,stamp_image_path').eq('program_id', programId).maybeSingle();
+        .select('signature_image_path,stamp_image_path,tikse_logo_path,partner_logo_paths').eq('program_id', programId).maybeSingle();
     if (existingError) {
         console.error('[admin-certificates] Could not load existing template:', existingError);
         redirectWithError('load');
     }
 
     const uploadedPaths: string[] = [];
-    const uploadAsset = async (field: string, kind: 'signature' | 'stamp', previousPath: string | null) => {
-        const value = formData.get(field);
+    const uploadAsset = async (value: FormDataEntryValue | null, kind: 'signature' | 'stamp' | 'logo' | 'partner', previousPath: string | null = null) => {
         if (!(value instanceof File) || value.size === 0) return previousPath;
         if (!['image/png', 'image/jpeg', 'image/webp'].includes(value.type) || value.size > 2 * 1024 * 1024) {
             throw new Error('invalid-asset');
@@ -67,9 +68,18 @@ export async function saveCertificateTemplateAction(formData: FormData) {
 
     let signatureImagePath = existing?.signature_image_path || null;
     let stampImagePath = existing?.stamp_image_path || null;
+    let tikseLogoPath = existing?.tikse_logo_path || null;
+    let partnerLogoPaths: string[] = Array.isArray(existing?.partner_logo_paths) ? existing.partner_logo_paths : [];
     try {
-        signatureImagePath = await uploadAsset('signatureImage', 'signature', signatureImagePath);
-        stampImagePath = await uploadAsset('stampImage', 'stamp', stampImagePath);
+        signatureImagePath = await uploadAsset(formData.get('signatureImage'), 'signature', signatureImagePath);
+        stampImagePath = await uploadAsset(formData.get('stampImage'), 'stamp', stampImagePath);
+        tikseLogoPath = await uploadAsset(formData.get('tikseLogoImage'), 'logo', tikseLogoPath);
+        const partnerFiles = formData.getAll('partnerLogoImages').filter((file): file is File => file instanceof File && file.size > 0);
+        if (partnerFiles.length > 6) throw new Error('invalid-asset');
+        if (partnerFiles.length) {
+            const newlyUploadedPartners = await Promise.all(partnerFiles.map(file => uploadAsset(file, 'partner')));
+            partnerLogoPaths = [...partnerLogoPaths, ...newlyUploadedPartners.filter((path): path is string => Boolean(path))].slice(-6);
+        }
 
         const { error } = await supabase.from('certificate_templates').upsert({
             program_id: programId,
@@ -82,6 +92,9 @@ export async function saveCertificateTemplateAction(formData: FormData) {
             signature_text: signatureText,
             signature_image_path: signatureImagePath,
             stamp_image_path: stampImagePath,
+            tikse_logo_path: tikseLogoPath,
+            partner_logo_paths: partnerLogoPaths,
+            frame_style: frameStyle,
             primary_color: primaryColor,
             accent_color: accentColor,
             show_on_homepage: showOnHomepage,
