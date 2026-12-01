@@ -33,7 +33,7 @@ export default async function AdminAccountPage({ searchParams }: { searchParams?
 
   const params = searchParams ? await searchParams : {};
   const supabase = await createSupabaseServerClient();
-  const [{ data: profile, error: profileError }, { data: authResult }] = await Promise.all([
+  const [{ data: profile, error: profileError }, { data: { user: authUser } }] = await Promise.all([
     supabase.from('profiles').select('full_name,email,country,timezone,short_bio,website,created_at,updated_at').eq('id', session.profileId).maybeSingle(),
     supabase.auth.getUser()
   ]);
@@ -43,7 +43,7 @@ export default async function AdminAccountPage({ searchParams }: { searchParams?
     return <main className="container-shell py-10"><SectionLoadState title="Administrator profile is unavailable" message="Your admin workspace is still protected. Profile details could not be loaded, and no changes have been made." href="/admin/account" linkLabel="Reload account settings" /></main>;
   }
 
-  const authEmail = authResult?.email || profile.email || session.email;
+  const authEmail = authUser?.email || profile.email || session.email;
   const messageKey = typeof params.error === 'string' ? params.error : typeof params.saved === 'string' ? 'saved' : typeof params['email-pending'] === 'string' ? 'email-pending' : typeof params['password-updated'] === 'string' ? 'password-updated' : '';
   const notice = messages[messageKey];
 
