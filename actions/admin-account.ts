@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
-import { getSupabaseAdminClient } from '@/lib/supabase';
+import { appUrl } from '@/lib/env';
 
 const accountPath = '/admin/account';
 
@@ -71,7 +71,7 @@ export async function requestAdminEmailChange(formData: FormData) {
 
   const { error } = await supabase.auth.updateUser(
     { email },
-    { emailRedirectTo: process.env.NEXT_PUBLIC_SITE_URL ? process.env.NEXT_PUBLIC_SITE_URL + '/auth/callback?next=/admin/account' : undefined }
+    { emailRedirectTo: appUrl ? appUrl + '/auth/callback?next=/admin/account' : undefined }
   );
   if (error) {
     console.error('[admin-account] Email change request failed:', { code: error.code, status: error.status });
