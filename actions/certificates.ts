@@ -1,19 +1,23 @@
 'use server';
 
 import { redirect } from 'next/navigation';
+import { randomUUID } from 'node:crypto';
+import { revalidatePath } from 'next/cache';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
+import { createSupabaseServerClient } from '@/lib/supabase-server';
 import { createCertificateForProgram, markParticipantCompleted, revokeCertificate } from '@/lib/store';
-import { getSupabaseAdminClient, isSupabaseConfigured, shouldUseLocalStore } from '@/lib/supabase';
+import { isSupabaseConfigured, shouldUseLocalStore } from '@/lib/supabase';
 import { sendCertificateEmail } from '@/lib/email';
+
+const certificatePath = '/admin/certificates';
+
+function redirectWithError(code: string): never {
+    redirect(certificatePath + '?error=' + encodeURIComponent(code));
+}
 
 export async function saveCertificateTemplateAction(formData: FormData) {
     const session = await getSessionUser();
-    if (!session || !hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) {
-        throw new Error('Admin access is required to manage certificate designs.');
-    }
-
-    const admin = getSupabaseAdminClient();
-    if (!admin) throw new Error('Certificate template storage is not configured.');
+    if (!session || !hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) redirect('/admin/login');
 
     const programId = String(formData.get('programId') || '').trim();
     const templateName = String(formData.get('templateName') || 'TIKSE TECH Classic').trim().slice(0, 100);
@@ -27,56 +31,81 @@ export async function saveCertificateTemplateAction(formData: FormData) {
     const accentColor = String(formData.get('accentColor') || '#c49a45');
     const showOnHomepage = formData.get('showOnHomepage') === 'on';
 
-    if (!programId || !signerName || !signatureText) throw new Error('Select a course and provide the authorized signatory and signature.');
-    if (!/^#[0-9a-fA-F]{6}$/.test(primaryColor) || !/^#[0-9a-fA-F]{6}$/.test(accentColor)) {
-        throw new Error('Certificate colors must be valid six-digit hex colors.');
+    if (!programId || !signerName || !signatureText) redirectWithError('required');
+    if (!/^#[0-9a-fA-F]{6}$/.test(primaryColor) || !/^#[0-9a-fA-F]{6}$/.test(accentColor)) redirectWithError('colors');
+
+    const supabase = await createSupabaseServerClient();
+    const { data: program, error: programError } = await supabase.from('programs').select('id').eq('id', programId).maybeSingle();
+    if (programError || !program) redirectWithError('program');
+
+    const { data: existing, error: existingError } = await supabase.from('certificate_templates')
+        .select('signature_image_path,stamp_image_path').eq('program_id', programId).maybeSingle();
+    if (existingError) {
+        console.error('[admin-certificates] Could not load existing template:', existingError);
+        redirectWithError('load');
     }
 
-    const { data: existingTemplate, error: existingError } = await admin.from('certificate_templates')
-        .select('signature_image_path, stamp_image_path').eq('program_id', programId).maybeSingle();
-    if (existingError) throw new Error('Existing certificate assets could not be loaded.');
-
-    const uploadCertificateAsset = async (field: string, kind: 'signature' | 'stamp', previousPath: string | null) => {
-        const file = formData.get(field);
-        if (!(file instanceof File) || file.size === 0) return previousPath;
-        const allowed = ['image/png', 'image/jpeg', 'image/webp'];
-        if (!allowed.includes(file.type) || file.size > 2 * 1024 * 1024) {
-            throw new Error('Signature and stamp files must be PNG, JPEG, or WebP images under 2 MB.');
+    const uploadedPaths: string[] = [];
+    const uploadAsset = async (field: string, kind: 'signature' | 'stamp', previousPath: string | null) => {
+        const value = formData.get(field);
+        if (!(value instanceof File) || value.size === 0) return previousPath;
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(value.type) || value.size > 2 * 1024 * 1024) {
+            throw new Error('invalid-asset');
         }
-        const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
-        const path = programId + '/' + kind + '-' + Date.now() + '.' + extension;
-        const { error } = await admin.storage.from('certificate-assets').upload(path, file, {
-            contentType: file.type, upsert: false, cacheControl: '3600'
+        const extension = value.type === 'image/png' ? 'png' : value.type === 'image/webp' ? 'webp' : 'jpg';
+        const path = programId + '/' + kind + '-' + randomUUID() + '.' + extension;
+        const { error } = await supabase.storage.from('certificate-assets').upload(path, value, {
+            contentType: value.type, upsert: false, cacheControl: '3600'
         });
-        if (error) throw new Error('Certificate ' + kind + ' upload failed: ' + error.message);
+        if (error) {
+            console.error('[admin-certificates] Asset upload failed:', { kind, code: error.name, message: error.message });
+            throw new Error('asset-upload');
+        }
+        uploadedPaths.push(path);
         return path;
     };
 
-    const signatureImagePath = await uploadCertificateAsset('signatureImage', 'signature', existingTemplate?.signature_image_path || null);
-    const stampImagePath = await uploadCertificateAsset('stampImage', 'stamp', existingTemplate?.stamp_image_path || null);
+    let signatureImagePath = existing?.signature_image_path || null;
+    let stampImagePath = existing?.stamp_image_path || null;
+    try {
+        signatureImagePath = await uploadAsset('signatureImage', 'signature', signatureImagePath);
+        stampImagePath = await uploadAsset('stampImage', 'stamp', stampImagePath);
 
-    const { error } = await admin.from('certificate_templates').upsert({
-        program_id: programId,
-        template_name: templateName,
-        certificate_title: certificateTitle,
-        subtitle,
-        issuer_name: issuerName,
-        signer_name: signerName,
-        signer_title: signerTitle,
-        signature_text: signatureText,
-        signature_image_path: signatureImagePath,
-        stamp_image_path: stampImagePath,
-        primary_color: primaryColor,
-        accent_color: accentColor,
-        show_on_homepage: showOnHomepage,
-        created_by: session.profileId,
-        updated_at: new Date().toISOString()
-    }, { onConflict: 'program_id' });
+        const { error } = await supabase.from('certificate_templates').upsert({
+            program_id: programId,
+            template_name: templateName,
+            certificate_title: certificateTitle,
+            subtitle,
+            issuer_name: issuerName,
+            signer_name: signerName,
+            signer_title: signerTitle,
+            signature_text: signatureText,
+            signature_image_path: signatureImagePath,
+            stamp_image_path: stampImagePath,
+            primary_color: primaryColor,
+            accent_color: accentColor,
+            show_on_homepage: showOnHomepage,
+            created_by: session.profileId,
+            updated_at: new Date().toISOString()
+        }, { onConflict: 'program_id' });
 
-    if (error) throw new Error('Certificate design could not be saved: ' + error.message);
-    redirect('/admin/certificates?template=saved');
+        if (error) {
+            console.error('[admin-certificates] Template save failed:', { code: error.code, message: error.message, details: error.details });
+            throw new Error('save');
+        }
+    } catch (error) {
+        if (uploadedPaths.length) {
+            const { error: cleanupError } = await supabase.storage.from('certificate-assets').remove(uploadedPaths);
+            if (cleanupError) console.error('[admin-certificates] Temporary asset cleanup failed:', cleanupError);
+        }
+        const code = error instanceof Error && ['invalid-asset', 'asset-upload', 'save'].includes(error.message) ? error.message : 'save';
+        redirectWithError(code);
+    }
+
+    revalidatePath(certificatePath);
+    revalidatePath('/');
+    redirect(certificatePath + '?template=saved');
 }
-
 
 export async function markCompletedAction(formData: FormData) {
     const session = await getSessionUser();
@@ -84,12 +113,9 @@ export async function markCompletedAction(formData: FormData) {
     const programId = String(formData.get('programId') || '');
     const participantId = String(formData.get('participantId') || '');
 
-    // A certificate cannot be issued until at least one challenge for the
-    // program has been manually accepted by an administrator with a passing score.
     if (isSupabaseConfigured() && !shouldUseLocalStore()) {
-        const admin = getSupabaseAdminClient();
-        if (!admin) throw new Error('Supabase server credentials are not configured.');
-        const { data: accepted, error } = await admin.from('assignment_submissions').select('id, score')
+        const supabase = await createSupabaseServerClient();
+        const { data: accepted, error } = await supabase.from('assignment_submissions').select('id, score')
             .eq('program_id', programId).eq('applicant_id', participantId).eq('status', 'ACCEPTED');
         if (error) throw new Error('Assignment completion could not be verified.');
         if (!accepted?.some(item => item.score !== null && Number(item.score) >= 70)) {
@@ -102,11 +128,10 @@ export async function markCompletedAction(formData: FormData) {
     const certificate = await createCertificateForProgram(programId, participantId);
     if (!certificate) throw new Error('Certificate could not be issued.');
 
-    const admin = getSupabaseAdminClient();
-    if (!admin) redirect('/admin/certificates?issued=1&email=unavailable');
+    const supabase = await createSupabaseServerClient();
     const [participantResult, programResult] = await Promise.all([
-        admin.from('profiles').select('full_name,email').eq('id', participantId).maybeSingle(),
-        admin.from('programs').select('title').eq('id', programId).maybeSingle()
+        supabase.from('profiles').select('full_name,email').eq('id', participantId).maybeSingle(),
+        supabase.from('programs').select('title').eq('id', programId).maybeSingle()
     ]);
     let emailSent = false;
     if (!participantResult.error && participantResult.data?.email && !programResult.error && programResult.data?.title) {
@@ -118,7 +143,8 @@ export async function markCompletedAction(formData: FormData) {
             verificationCode: certificate.verificationCode
         });
     }
-    redirect('/admin/certificates?issued=1&email=' + (emailSent ? 'sent' : 'unavailable'));
+    revalidatePath(certificatePath);
+    redirect(certificatePath + '?issued=1&email=' + (emailSent ? 'sent' : 'unavailable'));
 }
 
 export async function revokeCertificateAction(formData: FormData) {
