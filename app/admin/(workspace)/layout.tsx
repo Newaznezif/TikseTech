@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AdminNavigation } from "@/components/admin/admin-navigation";
+import { AdminNavigation } from "@/components/admin/admin-navigation";\nimport { logoutAdminUser } from "@/actions/auth";
 import { getSessionUser, hasRequiredRole } from "@/lib/session";
 
 export default async function AdminWorkspaceLayout({ children }: { children: React.ReactNode }) {
@@ -26,14 +26,12 @@ export default async function AdminWorkspaceLayout({ children }: { children: Rea
                 <AdminNavigation />
 
                 <div className="mt-auto hidden border-t border-white/10 p-4 lg:block">
-                    <div className="rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-                        <p className="truncate text-sm font-bold text-white">{session.name || "Administrator"}</p>
-                        <p className="mt-1 truncate text-xs text-slate-400">{session.email}</p>
-                        <div className="mt-3 flex items-center justify-between">
-                            <span className="rounded-full bg-emerald-400/10 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-emerald-300">Authorized</span>
-                            <Link href="/" className="text-xs font-semibold text-slate-400 hover:text-white">Public site ↗</Link>
-                        </div>
-                    </div>
+                    <form action={logoutAdminUser}>
+                        <button type="submit" className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-400/20 bg-rose-400/10 px-4 py-3 text-sm font-bold text-rose-200 transition hover:border-rose-300/40 hover:bg-rose-400/20 hover:text-white">
+                            <span aria-hidden="true">↪</span>
+                            Sign out
+                        </button>
+                    </form>
                 </div>
             </aside>
 
@@ -51,7 +49,7 @@ export default async function AdminWorkspaceLayout({ children }: { children: Rea
                 <div className="border-b border-slate-200 bg-[#0a1628] px-4 py-3 text-white lg:hidden">
                     <div className="flex items-center justify-between gap-3">
                         <div><p className="text-xs font-bold">{session.name || "Administrator"}</p><p className="text-[10px] text-slate-400">{session.role} · Authorized workspace</p></div>
-                        <Link href="/" className="text-xs font-semibold text-cyan-200">Public site ↗</Link>
+                        <form action={logoutAdminUser}><button type="submit" className="rounded-lg bg-rose-400/10 px-3 py-2 text-xs font-bold text-rose-200 hover:bg-rose-400/20">Sign out</button></form>
                     </div>
                 </div>
                 {children}
