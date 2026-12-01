@@ -48,7 +48,7 @@ export async function createChallengeDocument(formData: FormData) {
     // policies already grant admins access to programs, challenge_documents,
     // and the private challenge-pdfs bucket; this avoids depending on a
     // separately configured service-role secret in the app runtime.
-    let supabase;
+    let supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
     try {
         supabase = await createSupabaseServerClient();
     } catch (error) {
