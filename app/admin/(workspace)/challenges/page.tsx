@@ -6,7 +6,20 @@ import { SectionLoadState } from '@/components/section-load-state';
 
 export const metadata = { title: 'Challenge library | TIKSE TECH' };
 
-export default async function AdminChallengesPage() {
+const challengeMessages: Record<string, string> = {
+    invalid: 'Complete the required fields and attach a valid PDF file up to 10 MB.',
+    program: 'The selected program could not be found. Refresh the page and choose an existing program.',
+    storage: 'The PDF could not be uploaded to private storage. Check the file and try again.',
+    save: 'The PDF was uploaded, but its challenge record could not be saved. The temporary upload was cleaned up; try again.',
+    unexpected: 'The upload could not be completed because of an unexpected server error. No success was reported; check the file and retry.',
+};
+
+export default async function AdminChallengesPage({
+    searchParams,
+}: {
+    searchParams: Promise<{ created?: string; error?: string }>;
+}) {
+    const params = await searchParams;
     const session = await getSessionUser();
     if (!session) redirect('/login');
     if (!hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) redirect('/dashboard');
@@ -21,8 +34,16 @@ export default async function AdminChallengesPage() {
     }
     const programs = programsResult.data || [];
     const challenges = await Promise.all((result.data || []).map(async (item) => {
-        const signed = await admin.storage.from('challenge-pdfs').createSignedUrl(item.file_path, 300);
-        return { ...item, downloadUrl: signed.data?.signedUrl || '' };
+        try {
+            const signed = await admin.storage.from('challenge-pdfs').createSignedUrl(item.file_path, 300);
+            if (signed.error) {
+                console.error('[admin-challenges] Signed URL failed:', item.id, signed.error.message);
+            }
+            return { ...item, downloadUrl: signed.data?.signedUrl || '' };
+        } catch (error) {
+            console.error('[admin-challenges] Signed URL request threw:', item.id, error);
+            return { ...item, downloadUrl: '' };
+        }
     }));
 
     return <main className="container-shell py-12">
@@ -32,6 +53,8 @@ export default async function AdminChallengesPage() {
                 <p className="mt-2 max-w-2xl text-slate-600">Publish field-specific challenge briefs for accepted applicants and enrolled participants.</p></div>
             <a href="/admin/reviews" className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 hover:bg-slate-50">Open review queue →</a>
         </div>
+        {params.created === '1' ? <div role="status" className="mb-6 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">Challenge saved successfully. Its visibility follows the publish setting you selected.</div> : null}
+        {params.error && challengeMessages[params.error] ? <div role="alert" className="mb-6 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{challengeMessages[params.error]}</div> : null}
         <section className="grid gap-8 lg:grid-cols-[0.9fr_1.1fr]">
             <div className="rounded-3xl border border-slate-200 bg-white p-7 shadow-sm">
                 <h2 className="text-xl font-bold text-slate-950">Upload a challenge PDF</h2>
