@@ -1,6 +1,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { loginUser } from '@/actions/auth';
+import { SocialAuthButtons } from '@/components/auth/social-auth-buttons';
 
 export const metadata = { title: 'Participant Login | TIKSE TECH', description: 'Sign in to your TIKSE TECH participant account.' };
 
@@ -11,6 +12,8 @@ const loginMessages: Record<string, string> = {
     'profile-not-ready': 'Your account exists, but its participant profile is not ready. Contact platform support.',
     'server-configuration': 'Sign-in is temporarily unavailable because the platform authentication service is not configured correctly.',
     'account-suspended': 'This participant account is currently suspended. Contact TIKSE TECH support if you believe this is an error.',
+    'oauth-unavailable': 'Google/GitHub sign-in is not configured yet or is temporarily unavailable. Use your email and password or try again later.',
+    'oauth-failed': 'Google/GitHub sign-in could not be completed. Try again or use your email and password.',
 };
 
 export default async function LoginPage({ searchParams }: { searchParams?: Promise<{ registered?: string; error?: string; "password-updated"?: string }> }) {
@@ -39,7 +42,9 @@ export default async function LoginPage({ searchParams }: { searchParams?: Promi
               {params["password-updated"] === '1' ? <p role="status" className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">Your password has been updated. Sign in with your new password.</p> : null}
               {params.registered === '1' ? <p role="status" className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">Your account has been created. Check your email for the verification link, then sign in.</p> : null}
               {message ? <p role="alert" className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm leading-6 text-amber-900">{message}</p> : null}
-              <form action={loginUser} className="mt-8 space-y-5">
+              <div className="mt-8"><SocialAuthButtons source="login" /></div>
+              <div className="my-6 flex items-center gap-3"><span className="h-px flex-1 bg-slate-200" /><span className="text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400">Or sign in with email</span><span className="h-px flex-1 bg-slate-200" /></div>
+              <form action={loginUser} className="space-y-5">
                 <div><label htmlFor="email" className="mb-2 block text-sm font-semibold text-slate-700">Email address</label><input name="email" id="email" type="email" autoComplete="email" required className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 outline-none transition focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/10" placeholder="name@example.com"/></div>
                 <div><label htmlFor="password" className="mb-2 block text-sm font-semibold text-slate-700">Password</label><input name="password" id="password" type="password" autoComplete="current-password" required className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 outline-none transition focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/10" placeholder="Enter your password"/></div>
                 <div className="-mt-2 text-right"><Link href="/forgot-password" className="text-sm font-semibold text-blue-700 hover:text-blue-900">Forgot password?</Link></div>
