@@ -29,38 +29,73 @@ async function hasExpectedSignature(file: File) {
 
 export async function createChallengeDocument(formData: FormData) {
     const session = await getSessionUser();
-    if (!hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) throw new Error('Administrator access is required.');
+    if (!hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) redirect('/admin/login');
 
     const programId = String(formData.get('programId') || '');
     const title = String(formData.get('title') || '').trim();
     const field = String(formData.get('field') || '').trim();
     const description = String(formData.get('description') || '').trim();
     const file = formData.get('file');
-    if (!programId || title.length < 3 || field.length < 2 || !(file instanceof File)) throw new Error('Complete all required challenge fields.');
-    if (file.type !== 'application/pdf' || file.size < 1 || file.size > MAX_FILE_SIZE) throw new Error('Upload a PDF file up to 10 MB.');
-    if (!(await hasExpectedSignature(file))) throw new Error('The uploaded file does not appear to be a valid PDF.');
+
+    if (!programId || title.length < 3 || field.length < 2 || !(file instanceof File)) {
+        redirect('/admin/challenges?error=invalid');
+    }
+    if (file.type !== 'application/pdf' || file.size < 1 || file.size > MAX_FILE_SIZE || !(await hasExpectedSignature(file))) {
+        redirect('/admin/challenges?error=invalid');
+    }
 
     const admin = getSupabaseAdminClient();
-    if (!admin) throw new Error('Supabase server credentials are not configured.');
-    const { data: program, error: programError } = await admin.from('programs').select('id').eq('id', programId).maybeSingle();
-    if (programError || !program) throw new Error('Select a valid program.');
+    if (!admin) {
+        console.error('[admin-challenges] Supabase service credentials are unavailable.');
+        redirect('/admin/challenges?error=unexpected');
+    }
+
+    const { data: program, error: programError } = await admin.from('programs')
+        .select('id').eq('id', programId).maybeSingle();
+    if (programError || !program) {
+        console.error('[admin-challenges] Program lookup failed:', programError);
+        redirect('/admin/challenges?error=program');
+    }
 
     const id = randomUUID();
     const path = programId + '/' + id + '-' + safeFileName(file.name);
-    const { error: uploadError } = await admin.storage.from('challenge-pdfs').upload(path, file, {
-        contentType: 'application/pdf', upsert: false
-    });
-    if (uploadError) throw new Error('Challenge upload failed: ' + uploadError.message);
+    let uploaded = false;
 
-    const { error: insertError } = await admin.from('challenge_documents').insert({
-        id, program_id: programId, title, field, description, file_path: path,
-        original_file_name: file.name, mime_type: 'application/pdf', file_size_bytes: file.size,
-        is_published: formData.get('isPublished') === 'on', created_by: session!.profileId
-    });
-    if (insertError) {
-        await admin.storage.from('challenge-pdfs').remove([path]);
-        throw new Error('Challenge record could not be saved: ' + insertError.message);
+    try {
+        const { error: uploadError } = await admin.storage.from('challenge-pdfs').upload(path, file, {
+            contentType: 'application/pdf', upsert: false
+        });
+        if (uploadError) {
+            console.error('[admin-challenges] Storage upload failed:', uploadError);
+            redirect('/admin/challenges?error=storage');
+        }
+        uploaded = true;
+
+        const { error: insertError } = await admin.from('challenge_documents').insert({
+            id, program_id: programId, title, field, description, file_path: path,
+            original_file_name: file.name, mime_type: 'application/pdf', file_size_bytes: file.size,
+            is_published: formData.get('isPublished') === 'on', created_by: session!.profileId
+        });
+        if (insertError) {
+            console.error('[admin-challenges] Challenge insert failed:', insertError);
+            await admin.storage.from('challenge-pdfs').remove([path]);
+            redirect('/admin/challenges?error=save');
+        }
+    } catch (error) {
+        // Next.js redirect is implemented as a thrown control-flow signal.
+        if (error && typeof error === 'object' && 'digest' in error &&
+            typeof (error as { digest?: unknown }).digest === 'string' &&
+            (error as { digest: string }).digest.startsWith('NEXT_REDIRECT')) {
+            throw error;
+        }
+        console.error('[admin-challenges] Unexpected challenge creation failure:', error);
+        if (uploaded) {
+            const { error: cleanupError } = await admin.storage.from('challenge-pdfs').remove([path]);
+            if (cleanupError) console.error('[admin-challenges] Temporary PDF cleanup failed:', cleanupError);
+        }
+        redirect('/admin/challenges?error=unexpected');
     }
+
     revalidatePath('/admin/challenges');
     revalidatePath('/dashboard/assignments');
     redirect('/admin/challenges?created=1');
