@@ -32,7 +32,7 @@ export async function GET(request: Request) {
         }
 
         if (error) {
-            const target = next === '/update-password' ? '/forgot-password?error=link-invalid' : '/login?error=verification-failed';
+            const target = next === '/update-password' ? '/forgot-password?error=link-invalid' : requestedNext === '/admin/account' ? '/admin/account?error=email-verification' : '/login?error=verification-failed';
             return NextResponse.redirect(new URL(target, origin));
         }
         if (type === 'email_change' || requestedNext === '/admin/account') {
