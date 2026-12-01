@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { registerUser } from "@/actions/auth";
 import { Button } from "@/components/ui/button";
+import { SocialAuthButtons } from "@/components/auth/social-auth-buttons";
 
 export const metadata = {
     title: "Create your account | TIKSE TECH",
@@ -12,7 +13,9 @@ const errors: Record<string, string> = {
     "email-rate-limit": "Email verification is temporarily rate-limited. Wait before trying again.",
     "registration-failed": "We could not create your account. Check the details and try again.",
     "profile-setup": "Your sign-in account was created, but profile setup did not finish. Contact support before registering again.",
-    "server-configuration": "Registration is temporarily unavailable because the platform is missing a required server configuration."
+    "server-configuration": "Registration is temporarily unavailable because the platform is missing a required server configuration.",
+    "oauth-unavailable": "Google/GitHub sign-in is not configured yet or is temporarily unavailable. Use email registration or try again later.",
+    "oauth-failed": "Google/GitHub sign-in could not be completed. Try again or use email registration."
 };
 
 export default async function RegisterPage({ searchParams }: { searchParams?: Promise<{ error?: string }> }) {
@@ -36,7 +39,9 @@ export default async function RegisterPage({ searchParams }: { searchParams?: Pr
                     <h2 className="mt-3 text-3xl font-black tracking-tight text-slate-950">Create your account</h2>
                     <p className="mt-2 text-sm leading-6 text-slate-600">Set up your participant profile to apply for programs and manage your progress.</p>
                     {params.error && errors[params.error] ? <p role="alert" className="mt-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm leading-6 text-rose-800">{errors[params.error]}</p> : null}
-                    <form action={registerUser} className="mt-7 space-y-5">
+                    <div className="mt-7"><SocialAuthButtons source="register" /></div>
+                    <div className="my-6 flex items-center gap-3"><span className="h-px flex-1 bg-slate-200" /><span className="text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400">Or register with email</span><span className="h-px flex-1 bg-slate-200" /></div>
+                    <form action={registerUser} className="space-y-5">
                         <div><label htmlFor="fullName" className="mb-2 block text-sm font-semibold text-slate-700">Full name</label><input name="fullName" id="fullName" autoComplete="name" required minLength={2} maxLength={160} className="field-control" placeholder="Your full name" /></div>
                         <div><label htmlFor="email" className="mb-2 block text-sm font-semibold text-slate-700">Email address</label><input name="email" id="email" type="email" autoComplete="email" required className="field-control" placeholder="name@example.com" /></div>
                         <div><label htmlFor="password" className="mb-2 block text-sm font-semibold text-slate-700">Password</label><input name="password" id="password" type="password" autoComplete="new-password" required minLength={8} className="field-control" placeholder="At least 8 characters" /><p className="mt-2 text-xs text-slate-500">Use a unique password that you do not use on another website.</p></div>
