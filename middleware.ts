@@ -16,21 +16,23 @@ export async function middleware(request: NextRequest) {
     }
 
     let response = NextResponse.next({ request: { headers: requestHeaders } });
-    const supabase = createServerClient(url, key, {
-        cookies: {
-            getAll: () => request.cookies.getAll(),
-            setAll(cookiesToSet) {
-                cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-                response = NextResponse.next({ request: { headers: requestHeaders } });
-                cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
-            }
-        }
-    });
 
-    // Middleware refreshes the Supabase session, but it must never take the
-    // entire application offline when the Auth endpoint is temporarily unreachable.
-    // Protected pages and server actions still perform their own authorization checks.
     try {
+        const supabase = createServerClient(url, key, {
+            cookies: {
+                getAll: () => request.cookies.getAll(),
+                setAll(cookiesToSet) {
+                    cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+                    response = NextResponse.next({ request: { headers: requestHeaders } });
+                    cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+                }
+            }
+        });
+
+        // Middleware refreshes the Supabase session, but it must never take the
+        // entire application offline when Auth is temporarily unavailable or
+        // the hosting environment has an invalid Supabase configuration.
+        // Protected pages and server actions still perform their own authorization checks.
         await supabase.auth.getUser();
     } catch (error) {
         console.error('[middleware] Supabase session refresh failed:', {
