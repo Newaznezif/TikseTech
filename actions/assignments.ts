@@ -7,6 +7,7 @@ import { revalidatePath } from 'next/cache';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
 import { canAccessProgramCommunity } from '@/lib/store';
+import { getSupabaseAdminClient } from '@/lib/supabase';
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const SUBMISSION_TYPES = new Set([
