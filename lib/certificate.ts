@@ -12,6 +12,7 @@ export type CertificateDesign = {
     signature_text?: string;
     primary_color?: string;
     accent_color?: string;
+    frame_style?: string;
 };
 
 function safeColor(value: string | undefined, fallback: string) {
@@ -28,7 +29,9 @@ export async function generateCertificatePdf({
     certificateNumber,
     design,
     signatureImage,
-    stampImage
+    stampImage,
+    tikseLogoImage,
+    partnerLogoImages
 }: {
     participantName: string;
     programName: string;
@@ -40,6 +43,8 @@ export async function generateCertificatePdf({
     design?: CertificateDesign | null;
     signatureImage?: Buffer | null;
     stampImage?: Buffer | null;
+    tikseLogoImage?: Buffer | null;
+    partnerLogoImages?: Buffer[];
 }) {
     const safeName = participantName.replace(/[^a-z0-9-_]+/gi, '-').toLowerCase();
     const fileName = `${safeName}-${verificationCode.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.pdf`;
@@ -59,9 +64,31 @@ export async function generateCertificatePdf({
         doc.on('end', resolve);
         doc.on('error', reject);
 
-        // Formal double-frame certificate layout, with course-specific brand colors.
-        doc.rect(22, 22, 798, 551).lineWidth(5).strokeColor(accent).stroke();
-        doc.rect(34, 34, 774, 527).lineWidth(1).strokeColor(primary).stroke();
+        // Selectable certificate frame, with course-specific brand colors.
+        const frameStyle = design?.frame_style || 'classic';
+        if (frameStyle === 'minimal') {
+            doc.rect(24, 24, 794, 547).lineWidth(2).strokeColor(accent).stroke();
+        } else if (frameStyle === 'modern') {
+            doc.rect(22, 22, 798, 551).lineWidth(5).strokeColor(primary).stroke();
+            doc.moveTo(22, 105).lineTo(820, 105).lineWidth(2).strokeColor(accent).stroke();
+            doc.moveTo(22, 490).lineTo(820, 490).lineWidth(2).strokeColor(accent).stroke();
+        } else if (frameStyle === 'academic') {
+            doc.rect(22, 22, 798, 551).lineWidth(7).strokeColor(primary).stroke();
+            doc.rect(38, 38, 766, 519).lineWidth(2).strokeColor(accent).stroke();
+        } else if (frameStyle === 'ornate') {
+            doc.rect(22, 22, 798, 551).lineWidth(10).strokeColor(accent).stroke();
+            doc.rect(38, 38, 766, 519).lineWidth(2).strokeColor(primary).stroke();
+            doc.rect(45, 45, 752, 505).lineWidth(1).strokeColor(accent).stroke();
+        } else {
+            doc.rect(22, 22, 798, 551).lineWidth(5).strokeColor(accent).stroke();
+            doc.rect(34, 34, 774, 527).lineWidth(1).strokeColor(primary).stroke();
+        }
+        if (tikseLogoImage) { try { doc.image(tikseLogoImage, 60, 48, { fit: [70, 48], align: 'center', valign: 'center' }); } catch { /* ignore malformed optional logo */ } }
+        if (partnerLogoImages?.length) {
+            partnerLogoImages.slice(0, 6).forEach((logo, index) => {
+                try { doc.image(logo, 690 - (Math.min(partnerLogoImages.length, 6) - 1) * 38 + index * 76, 48, { fit: [62, 42], align: 'center', valign: 'center' }); } catch { /* ignore malformed optional partner logo */ }
+            });
+        }
         doc.fillColor(primary).font('Helvetica-Bold').fontSize(19).text(issuer.toUpperCase(), 70, 62, { width: 700, align: 'center', characterSpacing: 3 });
         doc.moveTo(330, 98).lineTo(510, 98).lineWidth(2).strokeColor(accent).stroke();
         doc.fillColor(primary).font('Times-Bold').fontSize(29).text(title.toUpperCase(), 70, 122, { width: 700, align: 'center' });
