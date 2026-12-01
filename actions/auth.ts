@@ -185,6 +185,14 @@ export async function logoutUser() {
     redirect('/login');
 }
 
+export async function logoutAdminUser() {
+    if (isSupabaseConfigured()) {
+        try { await (await createSupabaseServerClient()).auth.signOut(); } catch { /* still clear local cookie */ }
+    }
+    await clearSessionUser();
+    redirect('/admin/login');
+}
+
 
 /** Change a password after re-authenticating the signed-in user. */
 export async function changePassword(formData: FormData) {
