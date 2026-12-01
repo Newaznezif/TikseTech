@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
-import { getSupabaseAdminClient } from '@/lib/supabase';
+import { createSupabaseServerClient } from '@/lib/supabase-server';
 import { canAccessProgramCommunity } from '@/lib/store';
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -44,13 +44,19 @@ export async function createChallengeDocument(formData: FormData) {
         redirect('/admin/challenges?error=invalid');
     }
 
-    const admin = getSupabaseAdminClient();
-    if (!admin) {
-        console.error('[admin-challenges] Supabase service credentials are unavailable.');
-        redirect('/admin/challenges?error=unexpected');
+    // Use the signed-in administrator's Supabase session. The production RLS
+    // policies already grant admins access to programs, challenge_documents,
+    // and the private challenge-pdfs bucket; this avoids depending on a
+    // separately configured service-role secret in the app runtime.
+    let supabase;
+    try {
+        supabase = await createSupabaseServerClient();
+    } catch (error) {
+        console.error('[admin-challenges] Could not initialize the authenticated Supabase client:', error);
+        redirect('/admin/challenges?error=configuration');
     }
 
-    const { data: program, error: programError } = await admin.from('programs')
+    const { data: program, error: programError } = await supabase.from('programs')
         .select('id').eq('id', programId).maybeSingle();
     if (programError || !program) {
         console.error('[admin-challenges] Program lookup failed:', programError);
@@ -59,26 +65,35 @@ export async function createChallengeDocument(formData: FormData) {
 
     const id = randomUUID();
     const path = programId + '/' + id + '-' + safeFileName(file.name);
-    let uploaded = false;
+    let uploadCompleted = false;
 
     try {
-        const { error: uploadError } = await admin.storage.from('challenge-pdfs').upload(path, file, {
-            contentType: 'application/pdf', upsert: false
+        // Pass a Node Buffer rather than the multipart File object to ensure
+        // consistent request-body handling in the production Node runtime.
+        const fileBody = Buffer.from(await file.arrayBuffer());
+        const { error: uploadError } = await supabase.storage.from('challenge-pdfs').upload(path, fileBody, {
+            contentType: 'application/pdf',
+            upsert: false
         });
         if (uploadError) {
-            console.error('[admin-challenges] Storage upload failed:', uploadError);
+            console.error('[admin-challenges] Storage upload failed:', {
+                message: uploadError.message,
+                name: uploadError.name,
+                status: (uploadError as { statusCode?: string }).statusCode
+            });
             redirect('/admin/challenges?error=storage');
         }
-        uploaded = true;
+        uploadCompleted = true;
 
-        const { error: insertError } = await admin.from('challenge_documents').insert({
+        const { error: insertError } = await supabase.from('challenge_documents').insert({
             id, program_id: programId, title, field, description, file_path: path,
             original_file_name: file.name, mime_type: 'application/pdf', file_size_bytes: file.size,
             is_published: formData.get('isPublished') === 'on', created_by: session!.profileId
         });
         if (insertError) {
             console.error('[admin-challenges] Challenge insert failed:', insertError);
-            await admin.storage.from('challenge-pdfs').remove([path]);
+            const { error: cleanupError } = await supabase.storage.from('challenge-pdfs').remove([path]);
+            if (cleanupError) console.error('[admin-challenges] Temporary PDF cleanup failed:', cleanupError);
             redirect('/admin/challenges?error=save');
         }
     } catch (error) {
@@ -89,8 +104,8 @@ export async function createChallengeDocument(formData: FormData) {
             throw error;
         }
         console.error('[admin-challenges] Unexpected challenge creation failure:', error);
-        if (uploaded) {
-            const { error: cleanupError } = await admin.storage.from('challenge-pdfs').remove([path]);
+        if (uploadCompleted) {
+            const { error: cleanupError } = await supabase.storage.from('challenge-pdfs').remove([path]);
             if (cleanupError) console.error('[admin-challenges] Temporary PDF cleanup failed:', cleanupError);
         }
         redirect('/admin/challenges?error=unexpected');
