@@ -42,9 +42,11 @@ Apply migrations in order from `supabase/migrations`. Migration `006_challenges_
 - Private challenge and submission files use private Storage buckets and row-level policies.
 - The service-role key must never be included in a `NEXT_PUBLIC_*` variable or committed to Git.
 
-## Free-first deployment
+## Deployment
 
-The initial target is a free global deployment, not Ethiopia-only data residency. A Next.js-compatible edge host and Supabase Free can support a small pilot, subject to their quotas and inactivity limits. Validate the adapter against this app's server actions, PDF generation, and storage flows before production deployment.
+The production app is hosted on AletCloud at `https://tikse-tech.app.aletcloud.com` and is connected to this GitHub repository. AletCloud builds and deploys new commits pushed to the configured branch automatically. Check the AletCloud build and runtime logs after each push to confirm that the release is healthy.
+
+The app uses Supabase for authentication, PostgreSQL, and private Storage. Configure production environment variables in AletCloud; never commit secrets or expose `SUPABASE_SERVICE_ROLE_KEY` to the browser.
 
 ## Email notifications
 
