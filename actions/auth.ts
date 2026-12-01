@@ -247,3 +247,48 @@ export async function updateRecoveredPassword(formData: FormData) {
     await supabase.auth.signOut();
     redirect('/login?password-updated=1');
 }
+
+
+/** Start a Supabase-hosted Google or GitHub OAuth flow for participant accounts. */
+export async function startOAuth(formData: FormData) {
+    const provider = String(formData.get('provider') || '');
+    const source = String(formData.get('source') || '') === 'register' ? 'register' : 'login';
+    if (provider !== 'google' && provider !== 'github') {
+        redirect('/' + source + '?error=oauth-unavailable');
+    }
+    if (!isSupabaseConfigured() || shouldUseLocalStore() || !appUrl) {
+        redirect('/' + source + '?error=oauth-unavailable');
+    }
+
+    try {
+        const supabase = await createSupabaseServerClient();
+        const callbackUrl = new URL('/auth/callback', appUrl);
+        callbackUrl.searchParams.set('next', '/dashboard');
+        callbackUrl.searchParams.set('source', source);
+        const { data, error } = await supabase.auth.signInWithOAuth({
+            provider,
+            options: {
+                redirectTo: callbackUrl.toString(),
+                ...(provider === 'github' ? { scopes: 'read:user user:email' } : {})
+            }
+        });
+        if (error || !data.url) {
+            console.error('[auth-oauth] Provider initiation failed:', {
+                provider,
+                code: error?.code,
+                status: error?.status
+            });
+            redirect('/' + source + '?error=oauth-unavailable');
+        }
+        redirect(data.url);
+    } catch (error) {
+        // Next.js redirect() throws a control-flow error; preserve it.
+        if (error && typeof error === 'object' && 'digest' in error &&
+            typeof (error as { digest?: unknown }).digest === 'string' &&
+            (error as { digest: string }).digest.startsWith('NEXT_REDIRECT')) {
+            throw error;
+        }
+        console.error('[auth-oauth] OAuth initiation could not complete.');
+        redirect('/' + source + '?error=oauth-unavailable');
+    }
+}
