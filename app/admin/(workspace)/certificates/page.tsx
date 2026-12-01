@@ -42,14 +42,22 @@ export default async function AdminCertificatesPage({ searchParams }: { searchPa
   const templates = new Map(((templatesResult.data || []) as Template[]).map(t => [t.program_id, t]));
   const assetPreviews = new Map<string, { signatureUrl: string | null; stampUrl: string | null }>();
   await Promise.all([...templates.values()].map(async template => {
-    const [signature, stamp] = await Promise.all([
-      template.signature_image_path ? admin.storage.from('certificate-assets').createSignedUrl(template.signature_image_path, 3600) : Promise.resolve({ data: null, error: null }),
-      template.stamp_image_path ? admin.storage.from('certificate-assets').createSignedUrl(template.stamp_image_path, 3600) : Promise.resolve({ data: null, error: null })
-    ]);
-    assetPreviews.set(template.program_id, {
-      signatureUrl: signature.data?.signedUrl || null,
-      stampUrl: stamp.data?.signedUrl || null
-    });
+    try {
+      const [signature, stamp] = await Promise.all([
+        template.signature_image_path ? admin.storage.from('certificate-assets').createSignedUrl(template.signature_image_path, 3600) : Promise.resolve({ data: null, error: null }),
+        template.stamp_image_path ? admin.storage.from('certificate-assets').createSignedUrl(template.stamp_image_path, 3600) : Promise.resolve({ data: null, error: null })
+      ]);
+      assetPreviews.set(template.program_id, {
+        signatureUrl: signature.data?.signedUrl || null,
+        stampUrl: stamp.data?.signedUrl || null
+      });
+    } catch (error) {
+      console.error('[admin-certificates] Certificate asset preview unavailable:', {
+        programId: template.program_id,
+        message: error instanceof Error ? error.message : 'Unknown storage preview error'
+      });
+      assetPreviews.set(template.program_id, { signatureUrl: null, stampUrl: null });
+    }
   }));
   const enrollments = enrollmentsResult.data || [];
   const participantIds = [...new Set(enrollments.map(e => e.participant_id))];
