@@ -25,9 +25,9 @@ export function slugify(value: string) {
 }
 
 export function generateVerificationCode() {
-    return `TT-${Math.random().toString(36).slice(2, 6).toUpperCase()}-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+    return `TT-${crypto.randomUUID().replace(/-/g, '').slice(0, 20).toUpperCase()}`;
 }
 
 export function generateCertificateNumber() {
-    return `TT-CERT-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    return `TT-CERT-${crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`;
 }
