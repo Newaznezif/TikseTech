@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
     if (!ids.length) return new Response('Select at least one certificate.', { status: 400 });
 
     const { data: certificates, error } = await admin.from('certificates')
-        .select('id,participant_id,program_id,certificate_number,verification_code,certificate_title,completed_at,status')
+        .select('id,participant_id,program_id,certificate_number,verification_code,certificate_title,issued_at,completed_at,status')
         .in('id', ids).eq('status', 'ACTIVE');
     if (error) return new Response('Certificate records could not be loaded.', { status: 500 });
     if (!certificates?.length) return new Response('No active certificates were found.', { status: 404 });
@@ -106,7 +106,7 @@ export async function POST(request: NextRequest) {
             const pdf = await generateCertificatePdf({
                 participantName: participant.data.full_name, programName: program.data.title,
                 category: program.data.category, duration: program.data.duration,
-                completedAt: certificate.completed_at, verificationCode: certificate.verification_code,
+                completedAt: certificate.completed_at, issuedAt: certificate.issued_at, verificationCode: certificate.verification_code,
                 certificateNumber: certificate.certificate_number, design: template || null,
                 signatureImage, stampImage, tikseLogoImage,
                 partnerLogoImages: partners.filter((item): item is NonNullable<typeof item> => item !== null)
