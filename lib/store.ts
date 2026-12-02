@@ -753,6 +753,11 @@ export async function createCertificateForProgram(programId: string, participant
             throw new Error('Supabase admin client is unavailable.');
         }
 
+        const existingResult = await admin.from('certificates').select('*')
+            .eq('program_id', programId).eq('participant_id', participantId).maybeSingle();
+        if (existingResult.error) throw existingResult.error;
+        if (existingResult.data) return mapDbCertificate(existingResult.data);
+
         const [programResult, participantResult, enrollmentResult, templateResult] = await Promise.all([
             admin.from('programs').select('*').eq('id', programId).maybeSingle(),
             admin.from('profiles').select('*').eq('id', participantId).maybeSingle(),
@@ -791,17 +796,23 @@ export async function createCertificateForProgram(programId: string, participant
             updated_at: new Date().toISOString()
         };
 
-        const { data, error } = await admin.from('certificates').insert(certificateRecord).select().single();
-        if (error) {
-            throw error;
-        }
+        const { data, error } = await admin.from('certificates')
+            .upsert(certificateRecord, { onConflict: 'participant_id,program_id', ignoreDuplicates: true })
+            .select().maybeSingle();
+        if (error) throw error;
+        if (data) return mapDbCertificate(data);
 
-        return mapDbCertificate(data);
+        const { data: existing, error: reloadError } = await admin.from('certificates').select('*')
+            .eq('program_id', programId).eq('participant_id', participantId).single();
+        if (reloadError) throw reloadError;
+        return mapDbCertificate(existing);
     }, async () => {
         const data = await readStore();
         const program = data.programs.find((item) => item.id === programId);
         const participant = data.profiles.find((item) => item.id === participantId);
         const enrollment = data.enrollments.find((item) => item.programId === programId && item.participantId === participantId);
+        const existing = data.certificates.find((item) => item.programId === programId && item.participantId === participantId);
+        if (existing) return existing;
 
         if (!program || !participant || !enrollment || enrollment.status !== 'COMPLETED') {
             return null;
