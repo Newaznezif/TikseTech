@@ -82,8 +82,8 @@ export function CertificateIssuancePanel({ rows, programs }: { rows: Row[]; prog
     }
 
     async function downloadZip() {
-        const certificateIds = visibleRows
-            .filter(row => row.certificate?.status === "ACTIVE")
+        const certificateIds = rows
+            .filter(row => row.programId === programId && row.certificate?.status === "ACTIVE")
             .map(row => row.certificate!.id);
         if (!certificateIds.length || zipBusy) return;
         setZipBusy(true);
@@ -168,12 +168,12 @@ export function CertificateIssuancePanel({ rows, programs }: { rows: Row[]; prog
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-black text-slate-950">Certificate registry</h3><p className="text-sm text-slate-500">Issued credentials, public verification references, downloads, and revocation.</p></div><button type="button" onClick={downloadZip} disabled={zipBusy || !visibleRows.some(row => row.certificate?.status === "ACTIVE")} className="rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-40">{zipBusy ? "Preparing ZIP…" : "Download active certificates ZIP"}</button></div>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-black text-slate-950">Certificate registry</h3><p className="text-sm text-slate-500">Issued credentials, public verification references, downloads, and revocation.</p></div><button type="button" onClick={downloadZip} disabled={zipBusy || !visibleRows.some(row => row.certificate?.status === "ACTIVE")} className="rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-40">{zipBusy ? "Preparing ZIP…" : "Download all active certificates for this program (ZIP)"}</button></div>
             {zipError ? <p role="alert" className="mb-3 text-xs text-rose-700">{zipError}</p> : null}
             <div className="space-y-3">
                 {rows.filter(row => row.certificate).map(row => <article key={row.certificate!.id} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-100 p-4">
                     <div><p className="font-bold text-slate-900">{row.participantName}</p><p className="text-sm text-slate-600">{row.programTitle} · {row.certificate!.certificateNumber}</p><p className="font-mono text-xs text-slate-500">{row.certificate!.verificationCode}</p></div>
-                    <div className="flex flex-wrap items-center gap-3"><a href={"/certificates/verify/" + row.certificate!.verificationCode} className="text-xs font-semibold text-blue-700 underline">Verify</a><a target="_blank" href={"/certificates/download/" + row.certificate!.verificationCode + "?preview=1"} className="text-xs font-semibold text-blue-700 underline">Preview PDF</a><a href={"/certificates/download/" + row.certificate!.verificationCode} className="text-xs font-semibold text-blue-700 underline">Download</a>
+                    <div className="flex flex-wrap items-center gap-3"><a href={"/certificates/verify/" + row.certificate!.verificationCode} className="text-xs font-semibold text-blue-700 underline">Verify</a><a target="_blank" href={"/certificates/download/" + row.certificate!.verificationCode + "?preview=1"} className="text-xs font-semibold text-blue-700 underline">Preview PDF</a><a href={"/certificates/download/" + row.certificate!.verificationCode} className="text-xs font-semibold text-blue-700 underline" >Regenerate / download PDF</a>
                     {row.certificate!.status === "ACTIVE" ? <form action={revokeCertificateAction} className="flex items-center gap-2"><input type="hidden" name="certificateId" value={row.certificate!.id}/><input type="hidden" name="reason" value="Revoked by administrator"/><button className="rounded-lg border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50">Revoke</button></form> : <span className="rounded-full bg-rose-50 px-3 py-1 text-xs font-bold text-rose-700">REVOKED</span>}</div>
                 </article>)}
                 {!rows.some(row => row.certificate) ? <p className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">No certificates have been issued yet.</p> : null}
