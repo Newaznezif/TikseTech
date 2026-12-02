@@ -844,7 +844,7 @@ export async function createCertificateForProgram(programId: string, participant
 }
 
 export async function verifyCertificateByCode(code: string) {
-    const normalizedCode = normalizedCode.toUpperCase();
+    const normalizedCode = code.trim().toUpperCase();
     return withSupabaseFallback('verifyCertificateByCode', async () => {
         const admin = getSupabaseAdminClient();
         if (!admin) throw new Error('Supabase admin client is unavailable.');
