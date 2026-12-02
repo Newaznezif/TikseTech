@@ -66,10 +66,16 @@ export async function POST(request: NextRequest) {
 
     let ids: string[] = [];
     try {
-        const body = await request.json();
-        ids = Array.isArray(body.certificateIds)
-            ? [...new Set(body.certificateIds.filter((id: unknown): id is string => typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)))].slice(0, 500)
-            : [];
+        const body: unknown = await request.json();
+        const certificateIds: unknown[] =
+            typeof body === 'object' && body !== null &&
+            'certificateIds' in body && Array.isArray(body.certificateIds)
+                ? body.certificateIds
+                : [];
+        const validIds = certificateIds.filter(
+            (id): id is string => typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)
+        );
+        ids = Array.from(new Set<string>(validIds)).slice(0, 500);
     } catch {
         return new Response('Invalid request body.', { status: 400 });
     }
