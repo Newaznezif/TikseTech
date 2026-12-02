@@ -23,6 +23,8 @@ export function CertificateIssuancePanel({ rows, programs }: { rows: Row[]; prog
     const [selected, setSelected] = useState<string[]>([]);
     const [failed, setFailed] = useState<string[]>([]);
     const [busy, setBusy] = useState(false);
+    const [zipBusy, setZipBusy] = useState(false);
+    const [zipError, setZipError] = useState("");
     const [progress, setProgress] = useState({ total: 0, processed: 0, issued: 0, skipped: 0, errors: 0 });
     const [messages, setMessages] = useState<string[]>([]);
     const [previewParticipant, setPreviewParticipant] = useState("");
@@ -77,6 +79,36 @@ export function CertificateIssuancePanel({ rows, programs }: { rows: Row[]; prog
     async function retryFailed() {
         const targets = rows.filter(row => row.programId === programId && failed.includes(row.participantId));
         await issue(targets);
+    }
+
+    async function downloadZip() {
+        const certificateIds = visibleRows
+            .filter(row => row.certificate?.status === "ACTIVE")
+            .map(row => row.certificate!.id);
+        if (!certificateIds.length || zipBusy) return;
+        setZipBusy(true);
+        setZipError("");
+        try {
+            const response = await fetch("/api/admin/certificates/zip", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ certificateIds })
+            });
+            if (!response.ok) throw new Error(await response.text());
+            const blob = await response.blob();
+            const url = URL.createObjectURL(blob);
+            const anchor = document.createElement("a");
+            anchor.href = url;
+            anchor.download = "tikse-tech-certificates.zip";
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            URL.revokeObjectURL(url);
+        } catch (error) {
+            setZipError(error instanceof Error ? error.message : "The ZIP download failed.");
+        } finally {
+            setZipBusy(false);
+        }
     }
 
     return <section className="mt-16 space-y-6">
@@ -136,7 +168,8 @@ export function CertificateIssuancePanel({ rows, programs }: { rows: Row[]; prog
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5">
-            <div className="mb-4"><h3 className="text-lg font-black text-slate-950">Certificate registry</h3><p className="text-sm text-slate-500">Issued credentials, public verification references, downloads, and revocation.</p></div>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-black text-slate-950">Certificate registry</h3><p className="text-sm text-slate-500">Issued credentials, public verification references, downloads, and revocation.</p></div><button type="button" onClick={downloadZip} disabled={zipBusy || !visibleRows.some(row => row.certificate?.status === "ACTIVE")} className="rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-40">{zipBusy ? "Preparing ZIP…" : "Download active certificates ZIP"}</button></div>
+            {zipError ? <p role="alert" className="mb-3 text-xs text-rose-700">{zipError}</p> : null}
             <div className="space-y-3">
                 {rows.filter(row => row.certificate).map(row => <article key={row.certificate!.id} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-100 p-4">
                     <div><p className="font-bold text-slate-900">{row.participantName}</p><p className="text-sm text-slate-600">{row.programTitle} · {row.certificate!.certificateNumber}</p><p className="font-mono text-xs text-slate-500">{row.certificate!.verificationCode}</p></div>
