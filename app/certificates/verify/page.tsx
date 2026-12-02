@@ -10,7 +10,7 @@ export default async function VerifyCertificatePage({ searchParams }: {
 }) {
     const params = searchParams ? await searchParams : {};
     const rawCode = Array.isArray(params.verificationCode) ? params.verificationCode[0] : params.verificationCode;
-    const code = String(rawCode || '').trim();
+    const code = String(rawCode || '').trim().toUpperCase();
     if (code) redirect('/certificates/verify/' + encodeURIComponent(code));
 
     return (
