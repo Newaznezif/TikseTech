@@ -96,6 +96,8 @@ export default async function AdminCertificatesPage({ searchParams }: { searchPa
         id: certificate.id,
         status: certificate.status,
         certificateNumber: certificate.certificate_number,
+        certificateTitle: certificate.certificate_title,
+        issuedAt: certificate.issued_at,
         verificationCode: certificate.verification_code
       } : null
     };
