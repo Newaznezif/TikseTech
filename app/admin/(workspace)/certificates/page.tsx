@@ -27,7 +27,7 @@ export default async function AdminCertificatesPage({ searchParams }: { searchPa
     admin.from('certificate_templates').select('*'),
     admin.from('enrollments').select('*').order('joined_at', { ascending: false }),
     admin.from('assignment_submissions').select('applicant_id,program_id,score').eq('status', 'ACCEPTED').gte('score', 70),
-    admin.from('certificates').select('id,participant_id,program_id,certificate_number,verification_code,status,issued_at')
+    admin.from('certificates').select('id,participant_id,program_id,certificate_number,verification_code,certificate_title,issued_at,status')
   ]);
   if (programsResult.error || enrollmentsResult.error || acceptedResult.error || certificatesResult.error) {
     console.error('[admin-certificates] Certificate data query failed:', programsResult.error || enrollmentsResult.error || acceptedResult.error || certificatesResult.error);
