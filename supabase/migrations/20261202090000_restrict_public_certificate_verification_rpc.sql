@@ -1,0 +1,1 @@
+REVOKE ALL ON FUNCTION public.get_public_certificate_by_code(text) FROM PUBLIC, anon, authenticated;
