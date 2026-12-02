@@ -71,6 +71,8 @@ export default async function DashboardPage() {
                     <div className="flex flex-wrap gap-2">
                         <Link href="/programs" className="inline-flex items-center gap-2 rounded-xl bg-cyan-300 px-4 py-3 text-sm font-bold text-slate-950 transition hover:bg-cyan-200"><Compass className="h-4 w-4" aria-hidden="true" /> Explore programs</Link>
                         <Link href="/dashboard/assignments" className="rounded-xl border border-white/20 px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/10">My assignments</Link>
+                        <Link href="/dashboard/certificates" className="rounded-xl border border-white/20 px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/10">My certificates</Link>
+                        <Link href="/notifications" className="rounded-xl border border-white/20 px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/10">Notifications</Link>
                     </div>
                 </div>
             </section>
@@ -97,7 +99,7 @@ export default async function DashboardPage() {
             </section>
 
             <section className="surface-panel mt-6 p-5 sm:p-6">
-                <div className="flex items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-700">Credentials</p><h2 className="mt-1 text-xl font-black text-slate-950">My certificates</h2></div><span className="text-xs text-slate-500">{certificates.length} active</span></div>
+                <div className="flex items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-700">Credentials</p><h2 className="mt-1 text-xl font-black text-slate-950">My certificates</h2></div><Link href="/dashboard/certificates" className="text-sm font-semibold text-blue-700 underline">Open certificate library</Link></div>
                 <div className="mt-4 grid gap-3 md:grid-cols-2">{certificates.length ? certificates.map(item=><article key={item.id} className="rounded-xl border border-slate-100 p-4"><p className="font-bold text-slate-900">{item.certificate_title}</p><p className="mt-1 text-xs text-slate-500">Issued {new Date(item.issued_at).toLocaleDateString()}</p><div className="mt-3 flex flex-wrap gap-4"><Link href={`/certificates/verify/${item.verification_code}`} className="text-sm font-semibold text-blue-700 underline underline-offset-4">Verify certificate</Link><Link href={`/certificates/download/${item.verification_code}`} className="text-sm font-semibold text-blue-700 underline underline-offset-4">Download PDF</Link></div></article>) : <p className="text-sm text-slate-500 md:col-span-2">Certificates appear here after you complete the required program work and an administrator issues your credential.</p>}</div>
             </section>
         </main>
