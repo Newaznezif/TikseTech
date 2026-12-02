@@ -90,6 +90,7 @@ export default async function AdminCertificatesPage({ searchParams }: { searchPa
       participantName: profile?.full_name || 'Participant',
       email: profile?.email || '',
       programTitle: program?.title || 'Program',
+      templateTitle: templates.get(e.program_id)?.certificate_title || 'Certificate of Completion',
       enrollmentStatus: e.status,
       eligible: accepted.has(e.participant_id + '::' + e.program_id),
       certificate: certificate ? {
