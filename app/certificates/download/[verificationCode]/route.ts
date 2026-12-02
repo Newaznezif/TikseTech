@@ -3,7 +3,7 @@ import { generateCertificatePdf } from '@/lib/certificate';
 
 export const runtime = 'nodejs';
 
-export async function GET(_request: Request, { params }: { params: Promise<{ verificationCode: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ verificationCode: string }> }) {
     const { verificationCode } = await params;
     const admin = getSupabaseAdminClient();
     if (!admin) return new Response('Certificate service is unavailable.', { status: 503 });
@@ -47,8 +47,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ ver
         programName: programResult.data.title, category: programResult.data.category, duration: programResult.data.duration,
         completedAt: certificate.completed_at, verificationCode: certificate.verification_code,
         certificateNumber: certificate.certificate_number, design: template || null, signatureImage, stampImage, tikseLogoImage, partnerLogoImages });
+    const preview = new URL(request.url).searchParams.get('preview') === '1';
     return new Response(new Uint8Array(pdf.buffer), { status: 200, headers: {
-        'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="' + pdf.fileName + '"',
+        'Content-Type': 'application/pdf', 'Content-Disposition': (preview ? 'inline' : 'attachment') + '; filename="' + pdf.fileName + '"',
         'Cache-Control': 'private, no-store, max-age=0'
     }});
 }
