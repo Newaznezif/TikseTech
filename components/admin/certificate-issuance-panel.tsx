@@ -11,6 +11,7 @@ type Row = {
     participantName: string;
     email: string;
     programTitle: string;
+    templateTitle: string;
     enrollmentStatus: string;
     eligible: boolean;
     certificate: null | { id: string; status: string; certificateNumber: string; certificateTitle: string; issuedAt: string; verificationCode: string };
@@ -150,7 +151,7 @@ export function CertificateIssuancePanel({ rows, programs }: { rows: Row[]; prog
             </div>
             {preview ? <div className="mt-5 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
                 <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-blue-700">Personalized preview · layout preview</p>
-                <p className="mt-2 text-lg font-black text-slate-900">Certificate of Completion</p>
+                <p className="mt-2 text-lg font-black text-slate-900">{preview.templateTitle}</p>
                 <p className="mt-1 text-sm text-slate-600">This certificate is presented to</p>
                 <p className="mt-1 font-serif text-2xl italic text-slate-900">{preview.participantName}</p>
                 <p className="mt-2 text-sm font-semibold text-slate-800">{preview.programTitle}</p>
