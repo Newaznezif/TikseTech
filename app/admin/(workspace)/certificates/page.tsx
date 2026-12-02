@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import Image from 'next/image';
-import { markCompletedAction, saveCertificateTemplateAction } from '@/actions/certificates';
+import { saveCertificateTemplateAction } from '@/actions/certificates';
+import { CertificateIssuancePanel } from '@/components/admin/certificate-issuance-panel';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
 import { SectionLoadState } from '@/components/section-load-state';
@@ -14,7 +15,7 @@ type Template = {
   signature_image_path: string | null; stamp_image_path: string | null; tikse_logo_path: string | null; partner_logo_paths: string[]; frame_style: string;
 };
 
-export default async function AdminCertificatesPage({ searchParams }: { searchParams?: Promise<{ template?: string; issued?: string; email?: string; error?: string }> }) {
+export default async function AdminCertificatesPage({ searchParams }: { searchParams?: Promise<{ template?: string; issued?: string; email?: string; error?: string; revoked?: string }> }) {
   const params = searchParams ? await searchParams : {};
   const session = await getSessionUser();
   if (!session) redirect('/admin/login');
@@ -78,11 +79,27 @@ export default async function AdminCertificatesPage({ searchParams }: { searchPa
   const enrolledPrograms = new Map((enrolledProgramsResult.data || []).map(p => [p.id, p]));
   const accepted = new Set((acceptedResult.data || []).map(a => a.applicant_id + '::' + a.program_id));
   const certs = new Map((certificatesResult.data || []).map(c => [c.participant_id + '::' + c.program_id, c]));
-  const rows = enrollments.map(e => ({
-    ...e, profile: profiles.get(e.participant_id), program: enrolledPrograms.get(e.program_id),
-    eligible: accepted.has(e.participant_id + '::' + e.program_id),
-    certificate: certs.get(e.participant_id + '::' + e.program_id)
-  }));
+  const rows = enrollments.map(e => {
+    const profile = profiles.get(e.participant_id);
+    const program = enrolledPrograms.get(e.program_id);
+    const certificate = certs.get(e.participant_id + '::' + e.program_id);
+    return {
+      enrollmentId: e.id,
+      participantId: e.participant_id,
+      programId: e.program_id,
+      participantName: profile?.full_name || 'Participant',
+      email: profile?.email || '',
+      programTitle: program?.title || 'Program',
+      enrollmentStatus: e.status,
+      eligible: accepted.has(e.participant_id + '::' + e.program_id),
+      certificate: certificate ? {
+        id: certificate.id,
+        status: certificate.status,
+        certificateNumber: certificate.certificate_number,
+        verificationCode: certificate.verification_code
+      } : null
+    };
+  });
 
   return (
     <main className="container-shell py-12">
@@ -93,7 +110,8 @@ export default async function AdminCertificatesPage({ searchParams }: { searchPa
       </div>
 
       {params.error ? <p role="alert" className="mb-6 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-800">{({ required: 'Complete the required fields before saving.', colors: 'Choose valid certificate colors.', frame: 'Choose one of the available certificate frame templates.', program: 'The selected course could not be found. Refresh the page and try again.', load: 'The existing certificate design could not be loaded. No changes were saved.', 'invalid-asset': 'Signature and stamp files must be PNG, JPEG, or WebP images no larger than 2 MB.', 'asset-upload': 'The signature or stamp could not be uploaded. Check certificate asset storage permissions and try again.', save: 'The certificate design could not be saved. Check the database permissions and try again.' } as Record<string, string>)[params.error] || 'The certificate change could not be completed. No success was reported; reload and check the saved design before retrying.'}</p> : null}
-      {params.issued === '1' ? <p role="status" className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">Certificate issued successfully. {params.email === 'sent' ? 'The participant was emailed the PDF download and verification links.' : 'Email delivery was not confirmed. The certificate is available in the participant dashboard and admin records; check RESEND_API_KEY and EMAIL_FROM to enable email delivery.'}</p> : null}
+      {params.issued === '1' ? <p role="status" className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">Certificate issuance completed. The recipient's in-app notification is created by the database when the certificate record is inserted.</p> : null}
+      {params.revoked === '1' ? <p role="status" className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">Certificate revoked successfully.</p> : null}
       {params.template === 'saved' ? <p role="status" className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">Certificate design saved successfully.</p> : null}
       {templateSchemaMissing ? <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900"><strong>Database migration required.</strong> Apply <code>supabase/migrations/011_participant_admin_and_certificate_assets.sql</code> in your Supabase SQL editor to activate certificate image storage.</div> : null}
 
@@ -144,10 +162,7 @@ export default async function AdminCertificatesPage({ searchParams }: { searchPa
         </div>
       </section>
 
-      <section className="mt-16">
-        <div className="mb-5"><p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-700">Issuance queue</p><h2 className="mt-1 text-2xl font-black text-slate-950">Issue certificates to participants</h2><p className="mt-2 text-sm text-slate-600">Participants must be enrolled and have at least one accepted assignment scored 70/100 or higher.</p></div>
-        <div className="space-y-4">{rows.length ? rows.map(row => <article key={row.id} className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-5"><div><h3 className="font-bold text-slate-950">{row.profile?.full_name || 'Participant'}</h3><p className="mt-1 text-sm text-slate-600">{row.program?.title || 'Program'} · {row.profile?.email || ''}</p><p className="mt-1 text-xs text-slate-500">Enrollment: {row.status} · {row.eligible ? 'Passing assignment approved' : 'No passing approved assignment yet'}</p></div><div>{row.certificate ? <div className="text-right"><p className="text-sm font-bold text-emerald-700">{row.certificate.status}</p><p className="text-xs text-slate-500">{row.certificate.certificate_number}</p><a className="text-sm font-semibold text-blue-700 underline" href={'/certificates/verify/' + row.certificate.verification_code}>Verify</a><span className="mx-2 text-slate-300">·</span><a className="text-sm font-semibold text-blue-700 underline" href={'/certificates/download/' + row.certificate.verification_code}>Download PDF</a></div> : row.eligible ? <form action={markCompletedAction}><input type="hidden" name="programId" value={row.program_id}/><input type="hidden" name="participantId" value={row.participant_id}/><button className="rounded-xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700">Issue certificate</button></form> : <span className="rounded-full bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">Not eligible</span>}</div></article>) : <p className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-slate-500">No program enrollments found.</p>}</div>
-      </section>
+      <CertificateIssuancePanel rows={rows} programs={programs.map(program => ({ id: program.id, title: program.title }))} />
     </main>
   );
 }
