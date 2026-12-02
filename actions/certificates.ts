@@ -6,7 +6,7 @@ import { revalidatePath } from 'next/cache';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
 import { createCertificateForProgram, markParticipantCompleted, revokeCertificate } from '@/lib/store';
-import { isSupabaseConfigured, shouldUseLocalStore } from '@/lib/supabase';
+import { getSupabaseAdminClient, isSupabaseConfigured, shouldUseLocalStore } from '@/lib/supabase';
 import { sendCertificateEmail } from '@/lib/email';
 
 const certificatePath = '/admin/certificates';
@@ -118,6 +118,46 @@ export async function saveCertificateTemplateAction(formData: FormData) {
     revalidatePath(certificatePath);
     revalidatePath('/');
     redirect(certificatePath + '?template=saved');
+}
+
+export async function issueCertificateToParticipantAction(programId: string, participantId: string) {
+    const session = await getSessionUser();
+    if (!session || !hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) {
+        throw new Error('Admin access is required to issue certificates.');
+    }
+    if (!/^[0-9a-f-]{36}$/i.test(programId) || !/^[0-9a-f-]{36}$/i.test(participantId)) {
+        throw new Error('Invalid program or participant selection.');
+    }
+    const admin = getSupabaseAdminClient();
+    if (!admin) throw new Error('Certificate issuance is unavailable because the database admin connection is not configured.');
+
+    const [enrollmentResult, acceptedResult, existingResult] = await Promise.all([
+        admin.from('enrollments').select('id,status').eq('program_id', programId).eq('participant_id', participantId).maybeSingle(),
+        admin.from('assignment_submissions').select('id,score').eq('program_id', programId).eq('applicant_id', participantId).eq('status', 'ACCEPTED'),
+        admin.from('certificates').select('id,verification_code,certificate_number,status').eq('program_id', programId).eq('participant_id', participantId).maybeSingle()
+    ]);
+    if (enrollmentResult.error || acceptedResult.error || existingResult.error) {
+        throw new Error('Eligibility or existing certificate records could not be checked.');
+    }
+    if (!enrollmentResult.data || enrollmentResult.data.status === 'DID_NOT_COMPLETE') {
+        return { status: 'skipped' as const, reason: 'No eligible program enrollment was found.' };
+    }
+    if (!acceptedResult.data?.some(item => item.score !== null && Number(item.score) >= 70)) {
+        return { status: 'skipped' as const, reason: 'A passing accepted assignment (70/100 or higher) is required.' };
+    }
+    if (existingResult.data) {
+        return { status: 'already_issued' as const, certificateNumber: existingResult.data.certificate_number,
+            verificationCode: existingResult.data.verification_code };
+    }
+
+    const completed = await markParticipantCompleted(programId, participantId);
+    if (!completed) throw new Error('The participant enrollment could not be marked complete.');
+    const certificate = await createCertificateForProgram(programId, participantId);
+    if (!certificate) throw new Error('The certificate could not be created.');
+    revalidatePath(certificatePath);
+    revalidatePath('/dashboard');
+    revalidatePath('/dashboard/certificates');
+    return { status: 'issued' as const, certificateNumber: certificate.certificateNumber, verificationCode: certificate.verificationCode };
 }
 
 export async function markCompletedAction(formData: FormData) {
