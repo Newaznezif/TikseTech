@@ -174,6 +174,7 @@ export async function issueCertificateToParticipantAction(programId: string, par
     revalidatePath(certificatePath);
     revalidatePath('/dashboard');
     revalidatePath('/dashboard/certificates');
+    revalidatePath('/notifications');
     return { status: 'issued' as const, certificateNumber: certificate.certificateNumber, verificationCode: certificate.verificationCode };
 }
 
