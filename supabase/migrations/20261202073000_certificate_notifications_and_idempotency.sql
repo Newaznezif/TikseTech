@@ -45,7 +45,7 @@ BEGIN
         NEW.participant_id,
         'Certificate issued',
         'Congratulations! Your certificate has been issued. You can now view and download it from your profile.',
-        '/dashboard/certificates',
+        '/certificates/verify/' || NEW.verification_code,
         'certificate:' || NEW.id::text || ':issued',
         COALESCE(NEW.issued_at, pg_catalog.now())
     )
