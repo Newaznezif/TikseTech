@@ -45,7 +45,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ veri
     }
     const pdf = await generateCertificatePdf({ participantName: participantResult.data.full_name,
         programName: programResult.data.title, category: programResult.data.category, duration: programResult.data.duration,
-        completedAt: certificate.completed_at, verificationCode: certificate.verification_code,
+        completedAt: certificate.completed_at, issuedAt: certificate.issued_at, verificationCode: certificate.verification_code,
         certificateNumber: certificate.certificate_number, design: template || null, signatureImage, stampImage, tikseLogoImage, partnerLogoImages });
     const preview = new URL(request.url).searchParams.get('preview') === '1';
     return new Response(new Uint8Array(pdf.buffer), { status: 200, headers: {
