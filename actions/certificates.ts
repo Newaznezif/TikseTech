@@ -154,6 +154,23 @@ export async function issueCertificateToParticipantAction(programId: string, par
     if (!completed) throw new Error('The participant enrollment could not be marked complete.');
     const certificate = await createCertificateForProgram(programId, participantId);
     if (!certificate) throw new Error('The certificate could not be created.');
+    const [participant, program] = await Promise.all([
+        admin.from('profiles').select('full_name,email').eq('id', participantId).maybeSingle(),
+        admin.from('programs').select('title').eq('id', programId).maybeSingle()
+    ]);
+    if (participant.data?.email && program.data?.title) {
+        try {
+            await sendCertificateEmail({
+                to: participant.data.email,
+                name: participant.data.full_name || 'Participant',
+                programTitle: program.data.title,
+                certificateNumber: certificate.certificateNumber,
+                verificationCode: certificate.verificationCode
+            });
+        } catch (emailError) {
+            console.error('[admin-certificates] Optional bulk certificate email failed:', emailError);
+        }
+    }
     revalidatePath(certificatePath);
     revalidatePath('/dashboard');
     revalidatePath('/dashboard/certificates');
@@ -205,8 +222,7 @@ export async function revokeCertificateAction(formData: FormData) {
     if (!session || !hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) throw new Error('Admin access is required to revoke certificates.');
     const certificateId = String(formData.get('certificateId') || '');
     const reason = String(formData.get('reason') || 'Administrative review');
-    const revokedBy = String(formData.get('revokedBy') || session.name || 'admin');
-    await revokeCertificate(certificateId, reason, revokedBy);
+    await revokeCertificate(certificateId, reason, session.profileId);
     revalidatePath(certificatePath);
     revalidatePath('/certificates/verify');
     redirect(certificatePath + '?revoked=1');
