@@ -5,6 +5,7 @@ import { createSupabaseServerClient } from '@/lib/supabase-server';
 import { CertificateShareActions } from '@/components/certificates/certificate-share-actions';
 import { SectionLoadState } from '@/components/section-load-state';
 import { appUrl } from '@/lib/env';
+import { getSupabaseAdminClient } from '@/lib/supabase';
 
 export const metadata = { title: 'My Certificates | TIKSE TECH' };
 
@@ -19,8 +20,9 @@ export default async function MyCertificatesPage() {
     if (error) return <main className="container-shell py-10"><h1 className="text-3xl font-black">My Certificates</h1><SectionLoadState title="Your certificates are unavailable" message="Your personal certificate records could not be loaded. Refresh this page or contact support." href="/dashboard/certificates" linkLabel="Reload certificates"/></main>;
     const rows = certificates || [];
     const programIds = [...new Set(rows.map(item => item.program_id))];
-    const { data: templates } = programIds.length
-        ? await supabase.from('certificate_templates').select('program_id,issuer_name').in('program_id', programIds)
+    const admin = getSupabaseAdminClient();
+    const { data: templates } = admin && programIds.length
+        ? await admin.from('certificate_templates').select('program_id,issuer_name').in('program_id', programIds)
         : { data: [] as { program_id: string; issuer_name: string }[] };
     const issuerByProgram = new Map((templates || []).map(item => [item.program_id, item.issuer_name]));
     return <main className="container-shell py-10 sm:py-12">
