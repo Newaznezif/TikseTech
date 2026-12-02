@@ -207,5 +207,7 @@ export async function revokeCertificateAction(formData: FormData) {
     const reason = String(formData.get('reason') || 'Administrative review');
     const revokedBy = String(formData.get('revokedBy') || session.name || 'admin');
     await revokeCertificate(certificateId, reason, revokedBy);
-    redirect('/admin');
+    revalidatePath(certificatePath);
+    revalidatePath('/certificates/verify');
+    redirect(certificatePath + '?revoked=1');
 }
