@@ -36,6 +36,6 @@ Certificate verification: ${verificationUrl}
         <button type="button" disabled={disabled} onClick={() => copy(verificationUrl, "link")} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40">{copied === "link" ? "Link copied" : "Copy verification link"}</button>
         <a aria-disabled={disabled} href={disabled ? undefined : linkedinUrl} target="_blank" rel="noopener noreferrer" className={'rounded-lg px-3 py-2 text-xs font-bold text-white ' + (disabled ? 'pointer-events-none bg-slate-300' : 'bg-[#0a66c2] hover:bg-[#004182]')}>Share on LinkedIn ↗</a>
         </div>
-        <p className="text-[11px] text-slate-500">LinkedIn's official share window receives the verification URL. Copy your edited post text above and paste it into LinkedIn before publishing.</p>
+        <p className="text-[11px] text-slate-500">LinkedIn&apos;s official share window receives the verification URL. Copy your edited post text above and paste it into LinkedIn before publishing.</p>
     </div>;
 }
