@@ -844,15 +844,16 @@ export async function createCertificateForProgram(programId: string, participant
 }
 
 export async function verifyCertificateByCode(code: string) {
+    const normalizedCode = normalizedCode.toUpperCase();
     return withSupabaseFallback('verifyCertificateByCode', async () => {
         const admin = getSupabaseAdminClient();
         if (!admin) throw new Error('Supabase admin client is unavailable.');
-        const { data, error } = await admin.rpc('get_public_certificate_by_code', { _verification_code: code.trim() });
+        const { data, error } = await admin.rpc('get_public_certificate_by_code', { _verification_code: normalizedCode });
         if (error) throw error;
         const row = Array.isArray(data) ? data[0] : null;
         if (row) {
             const { data: certificateRecord, error: recordError } = await admin.from('certificates')
-                .select('program_id').eq('verification_code', code.trim()).maybeSingle();
+                .select('program_id').eq('verification_code', normalizedCode).maybeSingle();
             if (recordError) throw recordError;
             const { data: template, error: templateError } = certificateRecord?.program_id
                 ? await admin.from('certificate_templates').select('issuer_name').eq('program_id', certificateRecord.program_id).maybeSingle()
@@ -868,7 +869,7 @@ export async function verifyCertificateByCode(code: string) {
             };
         }
         const { data: revokedData, error: revokedError } = await admin.from('certificates').select('*')
-            .eq('verification_code', code.trim()).maybeSingle();
+            .eq('verification_code', normalizedCode).maybeSingle();
         if (revokedError) throw revokedError;
         if (!revokedData) return { found: false, certificate: null, revoked: false };
         const [profileResult, programResult, templateResult] = await Promise.all([
@@ -882,7 +883,7 @@ export async function verifyCertificateByCode(code: string) {
             programCategory: programResult.data?.category || 'Technology', issuerName: templateResult.data?.issuer_name || 'TIKSE TECH' };
     }, async () => {
         const data = await readStore();
-        const certificate = data.certificates.find((item) => item.verificationCode === code.trim());
+        const certificate = data.certificates.find((item) => item.verificationCode === normalizedCode);
         if (!certificate) return { found: false, certificate: null, revoked: false };
         const participant = data.profiles.find((item) => item.id === certificate.participantId);
         const program = data.programs.find((item) => item.id === certificate.programId);
