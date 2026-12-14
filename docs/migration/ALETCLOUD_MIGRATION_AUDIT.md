@@ -144,3 +144,19 @@ Do not treat this proposed architecture as implemented.
 - No AletCloud database credentials have been placed in GitHub.
 - No production environment variables have been removed or replaced.
 - Do not merge this branch or switch the live app until the user explicitly approves after staging verification.
+
+
+## Additional authentication compatibility findings
+
+The live source snapshot reports 6 Auth users, 6 email-confirmed users, 4 users with non-empty password hashes, and 4 email / 5 Google identity rows. The four password hashes have the bcrypt `$2a$10$` prefix; no hash values were retrieved. Better Auth documents custom password `hash` and `verify` functions, so the migration can use bcrypt compatibility rather than switching existing credentials to Better Auth's default scrypt format. New and reset passwords can also continue using bcrypt until a separate controlled hash-upgrade policy is introduced.
+
+Better Auth's Google account model can store the original Google provider subject as the provider account ID. The migration must map each existing Supabase Google identity to the corresponding Better Auth user by stable Supabase user ID and Google provider subject, not by email alone. Do not automatically merge distinct Supabase users just because their email values appear similar. Preserve identity records and verified-email state; re-consent may be required if old OAuth tokens are expired or unusable.
+
+References reviewed on 2026-12-14:
+- Better Auth Email & Password: https://better-auth.com/docs/authentication/email-password
+- Better Auth Google provider: https://better-auth.com/docs/authentication/google
+- Better Auth account linking: https://better-auth.com/docs/concepts/users-accounts
+
+## Data-count consistency note
+
+The Supabase table metadata tool's displayed row estimates/counts differed from direct SQL COUNT(*) results in the same audit session. The SQL COUNT(*) snapshot is used in the inventory table above. Re-run exact COUNT(*) queries immediately before export and after import; never use metadata row estimates as the migration acceptance test.
