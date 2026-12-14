@@ -40,13 +40,59 @@ jobs:
           sudo apt-get install -y postgresql-client
       - name: Validate AletCloud PostgreSQL schema on PostgreSQL 17
         run: |
+          # Apply twice to prove the baseline is safely repeatable.
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/aletcloud/001_application_schema.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/aletcloud/001_application_schema.sql
+
           table_count="$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")"
           test "$table_count" = "15"
+
           auth_id_type="$(psql "$DATABASE_URL" -Atc "SELECT data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'auth_user_id'")"
           test "$auth_id_type" = "text"
+
+          required_columns="$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND ((table_name = 'profiles' AND column_name IN ('participant_number', 'account_status')) OR (table_name = 'applications' AND column_name IN ('admin_feedback', 'reviewed_by', 'reviewed_at')) OR (table_name = 'certificate_templates' AND column_name IN ('signature_image_path', 'stamp_image_path', 'frame_style', 'tikse_logo_path', 'partner_logo_paths')) OR (table_name = 'notifications' AND column_name IN ('dedupe_key', 'read_at')))")"
+          test "$required_columns" = "12"
+
           trigger_count="$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM pg_trigger WHERE tgname = 'certificates_notify_issued' AND NOT tgisinternal")"
           test "$trigger_count" = "1"
+
+          # Exercise the certificate-issued trigger and its idempotency without
+          # leaving test rows behind.
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          INSERT INTO public.profiles (id, full_name, email)
+          VALUES ('10000000-0000-4000-8000-000000000001', 'CI Participant', 'ci-participant@example.invalid');
+          INSERT INTO public.programs (
+            id, slug, title, category, short_description, description, duration,
+            difficulty, start_date, end_date, application_deadline
+          ) VALUES (
+            '20000000-0000-4000-8000-000000000001', 'ci-schema-test', 'CI Schema Test',
+            'Testing', 'CI', 'CI schema verification', '1 day', 'Beginner',
+            DATE '2026-01-01', DATE '2026-01-02', DATE '2025-12-31'
+          );
+          INSERT INTO public.certificates (
+            id, certificate_number, verification_code, participant_id, program_id,
+            certificate_title, completed_at
+          ) VALUES (
+            '30000000-0000-4000-8000-000000000001', 'CI-CERT-001', 'CI-VERIFY-001',
+            '10000000-0000-4000-8000-000000000001',
+            '20000000-0000-4000-8000-000000000001',
+            'CI Certificate', now()
+          );
+          DO $$
+          BEGIN
+            IF (SELECT count(*) FROM public.notifications
+                WHERE dedupe_key = 'certificate:30000000-0000-4000-8000-000000000001:issued') <> 1 THEN
+              RAISE EXCEPTION 'Certificate notification trigger did not create exactly one notification';
+            END IF;
+            IF (SELECT link FROM public.notifications
+                WHERE dedupe_key = 'certificate:30000000-0000-4000-8000-000000000001:issued')
+                <> '/certificates/verify/CI-VERIFY-001' THEN
+              RAISE EXCEPTION 'Certificate notification verification link is incorrect';
+            END IF;
+          END $$;
+          ROLLBACK;
+          SQL
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
