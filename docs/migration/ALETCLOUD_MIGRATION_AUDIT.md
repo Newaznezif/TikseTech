@@ -160,3 +160,33 @@ References reviewed on 2026-12-14:
 ## Data-count consistency note
 
 The Supabase table metadata tool's displayed row estimates/counts differed from direct SQL COUNT(*) results in the same audit session. The SQL COUNT(*) snapshot is used in the inventory table above. Re-run exact COUNT(*) queries immediately before export and after import; never use metadata row estimates as the migration acceptance test.
+
+
+## Fresh storage inventory — 2026-12-14
+
+A read-only SQL inventory of `storage.objects` and `storage.buckets` was completed:
+
+| Private bucket | Objects | Stored bytes | Approx. size |
+|---|---:|---:|---:|
+| assignment-submissions | 0 | 0 | 0 B |
+| certificate-assets | 8 | 1,011,920 | 0.965 MiB |
+| challenge-pdfs | 1 | 122,404 | 0.117 MiB |
+| **Total** | **9** | **1,134,324** | **1.082 MiB** |
+
+All three source buckets are private. The current measured object payload is approximately 1.08 MiB, far below AletCloud's smallest 5 GB tier. This is only the current inventory; future uploads and object metadata may increase usage. The user confirmed AletCloud requires payment before bucket creation, so no bucket has been purchased or created. Storage migration is deferred until the application adapter is ready and the service's S3 endpoint, credentials, TLS, signed URL behavior, and cost are validated.
+
+## Fresh source schema and security inventory — 2026-12-14
+
+A read-only catalog snapshot was taken for all 15 public application tables, including column types/defaults/nullability, indexes, constraints, RLS policies, public routines, and triggers. The inventory confirms the existing policies depend on Supabase-specific identity helpers such as `auth.uid()`, `current_profile_id()`, and `user_has_role()`. These policies cannot be copied verbatim to AletCloud PostgreSQL. Equivalent authorization must be implemented and tested in server-side application code (or in a deliberately designed target-side security layer) before the application uses the new database.
+
+The source has a certificate-issued trigger that inserts a deduplicated notification. It also has application-review workflow logic that updates the application, creates an enrollment when accepted, and records an audit event. These behaviors must be retained in the target implementation; moving tables alone would silently lose business logic.
+
+The Supabase extension inventory contains many provider-installed extensions that are not necessarily application dependencies. Only extensions and routines proven necessary by the application code should be considered for the AletCloud target. The target's PostgreSQL 17 compatibility does not imply every Supabase extension is installed or supported.
+
+The exact SQL count snapshot was re-run:
+- 15 public application tables
+- 6 Auth users (all 6 email-confirmed; 4 with non-empty password hashes)
+- 4 email identity rows and 5 Google identity rows
+- Public table row counts remain as listed above: programs 2, profiles 7, applications 1, audit_logs 1, challenge_documents 1, certificate_templates 2; all other listed tables 0.
+
+No source data, schema, policies, storage objects, or Auth records were changed by these read-only checks.
