@@ -190,3 +190,33 @@ The exact SQL count snapshot was re-run:
 - Public table row counts remain as listed above: programs 2, profiles 7, applications 1, audit_logs 1, challenge_documents 1, certificate_templates 2; all other listed tables 0.
 
 No source data, schema, policies, storage objects, or Auth records were changed by these read-only checks.
+
+
+## Application integration map — implementation review
+
+A second source review inspected the current migration-branch versions of the central data and action modules. This confirms the migration must be performed across the whole server-side application, not by replacing one database client.
+
+| Area | Existing integration | Required target work |
+|---|---|---|
+| `lib/store.ts` | 42 KB data layer; reads/writes programs, profiles, applications, enrollments, certificates, certificate templates, and admin notes | Replace query implementation with typed PostgreSQL repository methods while preserving the existing exported function contracts where practical |
+| `actions/auth.ts` | Registration, password login, logout, user lookup, password update/reset, Google OAuth | Replace with Better Auth server/client flows; preserve redirect/error behavior and bcrypt verification |
+| `lib/session.ts` | Resolves verified Supabase user and profile role; blocks suspended participants | Resolve Better Auth session, then load profile and enforce account status/role server-side |
+| `middleware.ts` | Refreshes Supabase session cookies | Remove Supabase refresh; keep pathname forwarding and rely on server-side authorization for protected operations |
+| `app/auth/callback/route.ts`, `app/auth/confirm/route.ts` | OAuth, email confirmation, recovery callbacks | Replace with Better Auth callback and verification routes; retain safe local redirect allowlist |
+| `actions/admin-account.ts` | Profile update, email change, password change with reauthentication | Implement profile update and Better Auth account/email/password operations |
+| `actions/participants.ts` | Profile updates, suspend/unsuspend via Supabase Admin Auth, audit events | Implement role-checked PostgreSQL updates and session/account revocation; retain audit logging |
+| `actions/assignments.ts` | Challenge and submission DB operations plus private bucket upload/download/delete | PostgreSQL repository + deferred S3-compatible private storage adapter |
+| `actions/certificates.ts` | Certificate/template DB operations, private asset upload, issuance and email | PostgreSQL repository + deferred S3-compatible private storage adapter; preserve issuance idempotency and notifications |
+| `actions/announcements.ts`, `actions/notifications.ts`, `actions/profile.ts`, `actions/programs.ts` | Direct server-side data access | Convert to repository methods and preserve existing authorization/revalidation |
+| `actions/application-review.ts` | Workflow entry point | Preserve atomic review, enrollment creation, and audit event as one transaction |
+
+Observed Supabase Auth calls include signup, password sign-in, sign-out, get-user, update-user, password-reset email, Google OAuth, and admin user update/suspension. These are all migration requirements, not optional cleanup.
+
+The source also uses private storage buckets directly in the challenge, assignment, and certificate action modules. Storage is deliberately kept behind a separate adapter so database/auth work can proceed without paying for a bucket or changing production storage.
+
+### Implementation constraints
+
+- The AletCloud Solo database permits 10 connections. The app's PostgreSQL pool must therefore be deliberately small and server-only; avoid per-request unbounded pools.
+- Keep the database private. The application must connect from the supported AletCloud network path using provider-required TLS verification.
+- Do not deploy this migration branch to the production app while its AletCloud environment variables are incomplete. Confirm a separate preview/staging deployment path before running any app-code deployment.
+- No application source files have been modified yet. The work completed so far is read-only source inspection plus migration documentation on the migration branch.
