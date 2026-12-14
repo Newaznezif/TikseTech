@@ -1,0 +1,146 @@
+# TIKSE TECH — AletCloud PostgreSQL and Authentication Migration Audit
+
+Date: 2026-12-14
+Repository: NewazNezif/TikseTech
+Production branch: main (must remain unchanged until approved)
+Migration branch: migration/aletcloud-postgres-auth
+Production URL: https://tikse-tech.app.aletcloud.com
+
+## Migration decisions
+
+- Preserve existing passwords wherever technically possible.
+- Keep both email/password and Google OAuth sign-in.
+- Require a password reset only for accounts whose existing credential cannot be safely verified or imported.
+- Keep Supabase available as the source of truth until validation and explicit cutover approval.
+- Do not place database credentials in source control or client-side variables.
+- AletCloud PostgreSQL is private; connect only from the AletCloud application network/VPN.
+- No production environment variables or database schemas have been changed as part of this audit.
+
+## Confirmed AletCloud target
+
+- Managed PostgreSQL 17
+- Instance/database: tiksetech
+- Region: Addis Ababa
+- Plan: Solo / Free
+- Internal host: tiksetech-rw.db-1599.svc.cluster.local
+- Port: 5432
+- Database user: admin_tiksetech
+- Capacity: 1 GiB SSD, up to 256 MiB memory, 250m burst CPU, 10 connections
+- Public internet access: disabled
+- AletCloud managed database CA is available; use TLS verification as required by provider connection guidance.
+- The Solo plan has no managed backups. External encrypted backup and restore verification are mandatory before cutover.
+
+Never add a password or complete connection string to this document.
+
+## Current Supabase source inventory
+
+Project ref: qmuzbdvbteuocdudhapg
+Project status previously confirmed healthy; source project remains active.
+
+### Application table counts observed on 2026-12-14
+
+| Table | Rows |
+|---|---:|
+| program_categories | 0 |
+| programs | 2 |
+| profiles | 7 |
+| applications | 1 |
+| cohorts | 0 |
+| enrollments | 0 |
+| completion_records | 0 |
+| certificates | 0 |
+| announcements | 0 |
+| admin_notes | 0 |
+| audit_logs | 1 |
+| challenge_documents | 1 |
+| assignment_submissions | 0 |
+| certificate_templates | 2 |
+| notifications | 0 |
+
+All 15 public application tables have RLS enabled. Counts must be rechecked at final freeze/cutover; these are a snapshot, not a guarantee of current counts.
+
+### Supabase Auth snapshot
+
+- Auth users: 6
+- Email-confirmed users: 6
+- Users with a non-empty password hash: 4
+- Existing password hashes have prefix `$2a$10$` (bcrypt format/cost 10); hashes themselves were not retrieved or stored in this audit.
+- Email identities: 4
+- Google identities: 5
+- No currently banned users observed.
+- No soft-deleted users observed.
+
+Password preservation is technically plausible because the source hashes are bcrypt, but it is not yet proven. The target auth library must support custom password verification and hash migration. A compatibility test using a controlled test account is required before importing production credentials. Never log or expose hashes.
+
+Identity counts are provider identity rows and may overlap across users; they are not a count of unique people.
+
+### Supabase Storage buckets
+
+All three buckets are private:
+
+- `assignment-submissions`: 10 MiB maximum; PDF, ZIP, text, DOCX.
+- `certificate-assets`: 2 MiB maximum; PNG, JPEG, WebP.
+- `challenge-pdfs`: 10 MiB maximum; PDF.
+
+Bucket objects, storage policies, signed URL behavior, and actual object counts still need inventory and migration. AletCloud Object Storage is a separate task; database migration alone does not move files.
+
+### Supabase migrations and database features
+
+The live migration history includes schema, challenge/submission, role-helper, application-review, certificate-template/asset, notifications, and certificate verification migrations. The source has several Supabase-specific extensions and services. Do not blindly copy all installed extensions or Supabase system schemas. Rebuild only the PostgreSQL features actually required by application code.
+
+## Repository audit findings
+
+Stack: Next.js 15, React 19, TypeScript. Production app is deployed on AletCloud and auto-deploys from GitHub main.
+
+Direct Supabase coupling exists in:
+
+- `lib/supabase.ts`: browser/admin Supabase clients and production/local-store selection.
+- `lib/supabase-server.ts`: Supabase SSR client and cookie integration.
+- `lib/session.ts`: production identity and role lookup through Supabase Auth and profiles; local signed-cookie session is dev/test only.
+- `lib/store.ts`: main data-access layer uses Supabase queries across programs, profiles, applications, enrollments, certificates, templates, notifications, and related records.
+- `actions/auth.ts`: signup, password login, signout, password update/reset, Google OAuth.
+- `actions/admin-account.ts`: admin profile and password/email management with Supabase Auth.
+- `actions/participants.ts`: profile/account status and Supabase admin user suspension/update.
+- `actions/assignments.ts`: challenge and assignment data plus private Supabase Storage uploads/downloads.
+- `actions/certificates.ts`: certificate templates/assets, issuance and notification-related data.
+- `actions/announcements.ts`, `actions/application-review.ts`, `actions/notifications.ts`, `actions/profile.ts`, `actions/programs.ts`: direct database operations.
+- `app/auth/callback/route.ts` and `app/auth/confirm/route.ts`: Supabase OAuth/email/recovery callback behavior.
+- `middleware.ts`: Supabase session refresh.
+- `components/auth/social-auth-buttons.tsx` and login/register/recovery screens need provider and redirect review.
+
+Supabase SDK dependencies are present in package.json: `@supabase/ssr` and `@supabase/supabase-js`.
+
+Important: some operations are implemented directly in server actions rather than only through `lib/store.ts`. Replacing the store alone will not complete migration. Authorization and role checks must be audited for every server action and route.
+
+## Proposed target architecture (subject to validation)
+
+- AletCloud managed PostgreSQL for application data and auth tables.
+- Server-only PostgreSQL access through a supported Node PostgreSQL driver and a connection pool sized conservatively for the 10-connection Solo limit.
+- Better Auth or another self-hosted auth layer only after validating current Next.js compatibility, Google OAuth callback support, custom bcrypt verification, email verification, password reset, and account-linking behavior.
+- Server-side authorization on every protected action/route. Browser clients must never receive database credentials.
+- AletCloud Object Storage for private files, using signed access URLs or authenticated server-mediated downloads.
+- Existing Resend integration can be evaluated for transactional email delivery; credentials remain server-side.
+- Independent encrypted backups, restore drills, and monitoring because Solo has no managed backups.
+
+Do not treat this proposed architecture as implemented.
+
+## Required migration sequence
+
+1. Complete source audit: all schema objects, RLS policies, functions/triggers, indexes, auth metadata/identities, storage objects/policies, and every application Supabase call site.
+2. Validate AletCloud database connectivity from the AletCloud app network without exposing the DB publicly.
+3. Build a schema migration for the 15 application tables, constraints, indexes, functions/triggers that are genuinely needed, and safe server-side authorization. Do not copy Supabase RLS assumptions unchanged.
+4. Build a repeatable, encrypted data export/import process. Preserve UUIDs and timestamps; verify row counts and referential integrity.
+5. Validate bcrypt password compatibility with a test account. Map email and Google identities without duplicate or incorrectly linked accounts. Preserve provider subject IDs where supported. Reconfigure Google OAuth callback URI only at planned cutover.
+6. Migrate private storage objects and preserve/update every referenced object path.
+7. Refactor all data access, server actions, middleware, callback routes, account management, email flows, and admin functions.
+8. Test build, unit tests, registration, login, logout, reset, verification, Google OAuth, role boundaries, suspension, programs, applications, reviews, assignments, certificates, notifications, file access, and audit logging.
+9. Run final source freeze, export, import, compare counts and hashes/checksums, backup target, and obtain user approval.
+10. Cut over production environment variables and OAuth callback configuration. Keep Supabase intact and available for rollback until acceptance.
+
+## Explicit safety gates
+
+- No direct production database writes have been performed by this audit.
+- No Supabase project has been paused, deleted, or modified.
+- No AletCloud database credentials have been placed in GitHub.
+- No production environment variables have been removed or replaced.
+- Do not merge this branch or switch the live app until the user explicitly approves after staging verification.
