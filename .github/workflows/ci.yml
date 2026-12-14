@@ -2,23 +2,51 @@ name: TIKSE TECH CI
 
 on:
   push:
-    branches: [main, 'feat/**', 'fix/**', 'transformation/**']
+    branches: [main, 'feat/**', 'fix/**', 'transformation/**', 'migration/**']
   pull_request:
     branches: [main]
 
 jobs:
   validate:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: tiksetech_ci
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: tiksetech_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tiksetech_ci -d tiksetech_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       NEXT_PUBLIC_APP_URL: http://localhost:3000
       SESSION_SECRET: ci-only-session-secret-not-for-production
       USE_LOCAL_STORE: 'true'
+      DATABASE_URL: postgresql://tiksetech_ci:ci-only-password@localhost:5432/tiksetech_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Validate AletCloud PostgreSQL schema on PostgreSQL 17
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/aletcloud/001_application_schema.sql
+          table_count="$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")"
+          test "$table_count" = "15"
+          auth_id_type="$(psql "$DATABASE_URL" -Atc "SELECT data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'auth_user_id'")"
+          test "$auth_id_type" = "text"
+          trigger_count="$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM pg_trigger WHERE tgname = 'certificates_notify_issued' AND NOT tgisinternal")"
+          test "$trigger_count" = "1"
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
