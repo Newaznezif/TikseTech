@@ -523,7 +523,7 @@ export async function createCertificateForProgram(programId: string, participant
             const record = lookup.rows[0];
             const verificationCode = generateVerificationCode();
             const certificateNumber = generateCertificateNumber();
-            const safeName = String(record.full_name).toLowerCase().replace(/\\s+/g, '-');
+            const safeName = String(record.full_name).toLowerCase().replace(/\s+/g, '-');
             const pdfPath = `/certificates/${safeName}-${verificationCode.toLowerCase()}.pdf`;
             const verificationUrl = `${appUrl}/certificates/verify/${verificationCode}`;
             const inserted = await client.query(
@@ -556,7 +556,7 @@ export async function createCertificateForProgram(programId: string, participant
         const certificate: Certificate = { id: uuidv4(), certificateNumber: generateCertificateNumber(), verificationCode,
             participantId, programId, certificateTitle: 'Certificate of Completion', issueDate: new Date().toISOString(),
             completedAt: enrollment.completedAt || new Date().toISOString(), status: 'ACTIVE',
-            pdfPath: `/certificates/${participant.fullName.toLowerCase().replace(/\\s+/g, '-')}-${verificationCode.toLowerCase()}.pdf`,
+            pdfPath: `/certificates/${participant.fullName.toLowerCase().replace(/\s+/g, '-')}-${verificationCode.toLowerCase()}.pdf`,
             verificationUrl: `${appUrl}/certificates/verify/${verificationCode}`, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
         data.certificates.push(certificate); await saveStore(data); return certificate;
     });
