@@ -2,11 +2,13 @@ import { betterAuth } from 'better-auth';
 import { nextCookies } from 'better-auth/next-js';
 import bcrypt from 'bcryptjs';
 import { getAletCloudPool } from '@/lib/aletcloud-db';
+import { isAuthEmailConfigured, sendAuthEmail } from '@/lib/email';
 
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
 const githubClientId = process.env.GITHUB_CLIENT_ID;
 const githubClientSecret = process.env.GITHUB_CLIENT_SECRET;
+const emailDeliveryConfigured = isAuthEmailConfigured();
 
 export const betterAuthServer = betterAuth({
     appName: 'TIKSE TECH',
@@ -22,8 +24,17 @@ export const betterAuthServer = betterAuth({
         enabled: true,
         // Registration stays disabled until a verified transactional email
         // provider is configured for verification and recovery messages.
-        disableSignUp: true,
+        disableSignUp: !emailDeliveryConfigured,
         requireEmailVerification: true,
+        revokeSessionsOnPasswordReset: true,
+        sendResetPassword: async ({ user, url }) => {
+            const sent = await sendAuthEmail({
+                to: user.email,
+                subject: 'Reset your TIKSE TECH password',
+                html: '<p>Hello ' + user.name + ',</p><p>Use the secure link below to reset your TIKSE TECH password:</p><p><a href="' + url + '">Reset password</a></p><p>If you did not request this, ignore this email.</p>'
+            });
+            if (!sent) throw new Error('Password reset email delivery is not configured.');
+        },
         minPasswordLength: 8,
         maxPasswordLength: 128,
         password: {
@@ -37,6 +48,20 @@ export const betterAuthServer = betterAuth({
             ...(githubClientId && githubClientSecret ? { github: { clientId: githubClientId, clientSecret: githubClientSecret } } : {})
         }
     } : {}),
+    emailVerification: {
+        sendVerificationEmail: async ({ user, url }) => {
+            const sent = await sendAuthEmail({
+                to: user.email,
+                subject: 'Verify your TIKSE TECH email address',
+                html: '<p>Hello ' + user.name + ',</p><p>Verify your email address to activate your TIKSE TECH account:</p><p><a href="' + url + '">Verify email address</a></p>'
+            });
+            if (!sent) throw new Error('Email verification delivery is not configured.');
+        },
+        autoSignInAfterVerification: true
+    },
+    user: {
+        changeEmail: { enabled: emailDeliveryConfigured }
+    },
     account: {
         accountLinking: {
             enabled: false
@@ -49,6 +74,14 @@ export const betterAuthServer = betterAuth({
     plugins: [nextCookies()],
     databaseHooks: {
         user: {
+            update: {
+                after: async (user) => {
+                    await getAletCloudPool().query(
+                        'UPDATE public.profiles SET email = $1, updated_at = now() WHERE auth_user_id = $2',
+                        [user.email.toLowerCase(), user.id]
+                    );
+                }
+            },
             create: {
                 after: async (user) => {
                     await getAletCloudPool().query(
