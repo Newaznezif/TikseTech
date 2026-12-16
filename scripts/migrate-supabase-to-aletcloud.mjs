@@ -124,7 +124,7 @@ async function copyAuthUsers(source, target) {
     );
 
     if (user.encrypted_password) {
-      if (!/^\\$2[aby]\\$/.test(user.encrypted_password)) {
+      if (!/^\$2[aby]\$/.test(user.encrypted_password)) {
         throw new Error('A user has a password hash format other than bcrypt. Password-preserving migration stopped.');
       }
       await target.query(
