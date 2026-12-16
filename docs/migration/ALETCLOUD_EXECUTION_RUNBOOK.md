@@ -56,6 +56,7 @@ Set these only on an isolated migration/staging runtime first. Do not commit the
 | `S3_BUCKET` | Name of the private AletCloud bucket. |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | AletCloud Object Storage credentials. |
 | `BETTER_AUTH_SECRET` | Random secret of at least 32 characters. |
+| `RESEND_API_KEY` / `EMAIL_FROM` | Verified Resend sender for email verification, password recovery and email changes. |
 | `BETTER_AUTH_URL` | Base URL of the isolated migration deployment. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google OAuth credentials for the new Better Auth callback. |
 | `MIGRATION_CONFIRMATION` | One-time execution confirmation value required for write runs. |
