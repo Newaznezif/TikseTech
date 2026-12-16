@@ -1,5 +1,8 @@
 name: TIKSE TECH CI
 
+permissions:
+  contents: write
+
 on:
   push:
     branches: [main, 'feat/**', 'fix/**', 'transformation/**', 'migration/**']
