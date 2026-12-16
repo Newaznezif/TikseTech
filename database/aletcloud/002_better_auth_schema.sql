@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS public."verification" (
 
 CREATE INDEX IF NOT EXISTS "session_userId_idx" ON public."session" ("userId");
 CREATE INDEX IF NOT EXISTS "account_userId_idx" ON public."account" ("userId");
-CREATE INDEX IF NOT EXISTS "account_provider_account_idx" ON public."account" ("providerId", "accountId");
+CREATE UNIQUE INDEX IF NOT EXISTS "account_provider_account_unique" ON public."account" ("providerId", "accountId");
 CREATE INDEX IF NOT EXISTS "verification_identifier_idx" ON public."verification" ("identifier");
 
 COMMIT;
