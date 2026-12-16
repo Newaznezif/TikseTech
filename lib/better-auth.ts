@@ -49,6 +49,7 @@ export const betterAuthServer = betterAuth({
         }
     } : {}),
     emailVerification: {
+        sendOnSignUp: true,
         sendVerificationEmail: async ({ user, url }) => {
             const sent = await sendAuthEmail({
                 to: user.email,
