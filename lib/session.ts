@@ -1,8 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 
-import { createSupabaseServerClient } from '@/lib/supabase-server';
-import { isSupabaseConfigured, shouldUseLocalStore } from '@/lib/supabase';
+import { betterAuthServer } from '@/lib/better-auth';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
 
 export type SessionUser = { email: string; role: string; profileId: string; name: string };
 const DEV_COOKIE = 'tikse_dev_session';
@@ -19,20 +19,35 @@ export function hasRequiredRole(session: SessionUser | null, requiredRoles: stri
     return requiredRoles.map((role) => role.toUpperCase()).includes(String(session.role || '').toUpperCase());
 }
 
-/** Production identity and roles are resolved from verified Supabase Auth + profiles. */
+/** Resolve the verified Better Auth identity and authoritative application role. */
 export async function getSessionUser(): Promise<SessionUser | null> {
-    if (isSupabaseConfigured() && !shouldUseLocalStore()) {
+    if (process.env.DATABASE_URL && process.env.BETTER_AUTH_SECRET && process.env.BETTER_AUTH_URL) {
         try {
-            const supabase = await createSupabaseServerClient();
-            const { data: { user }, error: userError } = await supabase.auth.getUser();
-            if (userError || !user) return null;
-            const { data: profile, error: profileError } = await supabase.from('profiles')
-                .select('id, email, full_name, role, account_status').eq('auth_user_id', user.id).maybeSingle();
-            if (profileError || !profile) return null;
-            if (String(profile.role || '').toUpperCase() === 'PARTICIPANT' && String(profile.account_status || 'ACTIVE') === 'SUSPENDED') return null;
-            return { email: profile.email || user.email || '', role: profile.role || 'PARTICIPANT',
-                profileId: profile.id, name: profile.full_name || user.email || 'Participant' };
-        } catch { return null; }
+            const session = await betterAuthServer.api.getSession({ headers: await headers() });
+            if (!session?.user?.id) return null;
+            const result = await getAletCloudPool().query(
+                `SELECT id, email, full_name, role, account_status
+                 FROM public.profiles
+                 WHERE auth_user_id = $1
+                 LIMIT 1`,
+                [session.user.id]
+            );
+            const profile = result.rows[0];
+            if (!profile) return null;
+            if (String(profile.account_status || 'ACTIVE').toUpperCase() === 'SUSPENDED') {
+                // Do not authorize suspended users even if a previously issued session remains.
+                return null;
+            }
+            return {
+                email: String(profile.email || session.user.email || ''),
+                role: String(profile.role || 'PARTICIPANT'),
+                profileId: String(profile.id),
+                name: String(profile.full_name || session.user.name || 'Participant')
+            };
+        } catch (error) {
+            console.error('[session] Better Auth session lookup failed:', error instanceof Error ? error.message : 'Unknown error');
+            return null;
+        }
     }
 
     if (process.env.NODE_ENV === 'production') return null;
@@ -50,7 +65,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 }
 
 export async function setSessionUser(user: SessionUser) {
-    if ((isSupabaseConfigured() && !shouldUseLocalStore()) || process.env.NODE_ENV === 'production') return;
+    if (process.env.NODE_ENV === 'production') return;
     const secret = getDevSecret();
     if (!secret) throw new Error('Set SESSION_SECRET to enable local development sessions.');
     const encoded = Buffer.from(JSON.stringify({ user, expiresAt: Date.now() + DEV_SESSION_TTL * 1000 })).toString('base64url');
