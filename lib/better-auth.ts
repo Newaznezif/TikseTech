@@ -12,8 +12,8 @@ const githubClientSecret = process.env.GITHUB_CLIENT_SECRET;
 
 export const betterAuthServer = betterAuth({
     appName: 'TIKSE TECH',
-    baseURL: process.env.BETTER_AUTH_URL,
-    secret: process.env.BETTER_AUTH_SECRET,
+    baseURL: process.env.BETTER_AUTH_URL || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000',
+    secret: process.env.BETTER_AUTH_SECRET || (process.env.NODE_ENV === 'production' ? undefined : 'tikse-tech-local-only-secret-change-before-deploy-32chars'),
     database: getAletCloudPool(),
     advanced: {
         database: {
