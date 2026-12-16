@@ -10,6 +10,34 @@
 - No AletCloud Object Storage bucket has been created or paid for. The source storage inventory is small (nine objects, approximately 1.08 MiB), but storage migration cannot run until a private S3-compatible bucket exists.
 - Supabase remains the source of truth until a separately approved cutover.
 
+## Latest Supabase source inventory (2026-12-16)
+
+Exact SQL counts from the source project:
+
+| Source table | Rows |
+| --- | ---: |
+| `program_categories` | 0 |
+| `programs` | 2 |
+| `profiles` | 7 |
+| `applications` | 1 |
+| `cohorts` | 0 |
+| `enrollments` | 0 |
+| `completion_records` | 0 |
+| `certificates` | 0 |
+| `announcements` | 0 |
+| `admin_notes` | 0 |
+| `audit_logs` | 1 |
+| `challenge_documents` | 1 |
+| `assignment_submissions` | 0 |
+| `certificate_templates` | 2 |
+| `notifications` | 0 |
+
+Authentication inventory: 6 users, all 6 email-confirmed, 4 users with password hashes, 9 identity rows (4 email and 5 Google), and no currently banned users. The 4 password hashes were previously confirmed as bcrypt cost 10; the migration script validates bcrypt format again during import.
+
+Storage inventory: 9 private objects across the three buckets, totaling 1,134,324 bytes (approximately 1.08 MiB): 8 certificate assets, 1 challenge PDF and 0 assignment submissions.
+
+These are pre-migration source counts, not target counts. The migration script performs exact source/target row-count checks at execution time; do not rely on this snapshot as a substitute for that verification.
+
 ## Required private runtime variables
 
 Set these only on an isolated migration/staging runtime first. Do not commit them to GitHub or paste them into chat.
