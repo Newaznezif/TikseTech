@@ -2,8 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { v4 as uuidv4 } from 'uuid';
 
-import { getSupabaseAdminClient, isSupabaseConfigured, shouldUseLocalStore } from '@/lib/supabase';
-import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
 import { appUrl } from '@/lib/env';
 import { generateCertificateNumber, generateVerificationCode } from '@/lib/utils';
 import type { AppData, Application, Certificate, Enrollment, Program, ProgramStatus, UserProfile } from '@/lib/types';
@@ -239,30 +238,6 @@ function mapDbCertificate(row: any): Certificate {
     };
 }
 
-function shouldUseSupabaseStore() {
-    return !shouldUseLocalStore() && isSupabaseConfigured();
-}
-
-async function withSupabaseFallback<T>(context: string, operation: () => Promise<T>, fallback: () => Promise<T>): Promise<T> {
-    // Local JSON storage is permitted only in explicit local/test mode.
-    // Production must never turn a Supabase outage or configuration error
-    // into apparently real records from the demo store.
-    if (shouldUseLocalStore()) {
-        return fallback();
-    }
-
-    if (!isSupabaseConfigured()) {
-        throw new Error(`[store:${context}] Supabase is not configured; local fallback is disabled outside local/test mode.`);
-    }
-
-    try {
-        return await operation();
-    } catch (error) {
-        console.error(`[store:${context}] Supabase operation failed; refusing local fallback:`, error);
-        throw error;
-    }
-}
-
 async function ensureStoreFile() {
     await fs.mkdir(path.dirname(DATA_FILE), { recursive: true });
     try {
@@ -293,734 +268,407 @@ export async function saveStore(data: AppData) {
     await fs.writeFile(DATA_FILE, JSON.stringify(data, null, 2));
 }
 
-export async function listPrograms() {
-    return withSupabaseFallback('listPrograms', async () => {
-        // Public program discovery uses the authenticated server client and
-        // the existing published-program RLS policy; it does not need a
-        // service-role key.
-        const supabase = await createSupabaseServerClient();
-        const { data, error } = await supabase.from('programs').select('*').order('created_at', { ascending: false });
-        if (error) {
-            throw error;
-        }
 
-        return (data ?? []).map(mapDbProgram);
-    }, async () => {
-        const data = await readStore();
-        return data.programs;
-    });
+function useLocalStore() {
+    return process.env.USE_LOCAL_STORE === 'true' || process.env.NODE_ENV === 'test';
+}
+
+async function withPostgresFallback<T>(context: string, operation: () => Promise<T>, fallback: () => Promise<T>): Promise<T> {
+    if (useLocalStore()) return fallback();
+    if (!process.env.DATABASE_URL) {
+        throw new Error(`[store:${context}] DATABASE_URL is required; local fallback is disabled outside local/test mode.`);
+    }
+    try {
+        return await operation();
+    } catch (error) {
+        console.error(`[store:${context}] PostgreSQL operation failed:`, error);
+        throw error;
+    }
+}
+
+export async function listPrograms() {
+    return withPostgresFallback('listPrograms', async () => {
+        const { rows } = await getAletCloudPool().query('SELECT * FROM public.programs ORDER BY created_at DESC');
+        return rows.map(mapDbProgram);
+    }, async () => (await readStore()).programs);
 }
 
 export async function getProgramBySlug(slug: string) {
-    return withSupabaseFallback('getProgramBySlug', async () => {
-        const supabase = await createSupabaseServerClient();
-        const { data, error } = await supabase.from('programs').select('*').eq('slug', slug).maybeSingle();
-        if (error) {
-            throw error;
-        }
-
-        return data ? mapDbProgram(data) : null;
-    }, async () => {
-        const data = await readStore();
-        return data.programs.find((program) => program.slug === slug) || null;
-    });
+    return withPostgresFallback('getProgramBySlug', async () => {
+        const { rows } = await getAletCloudPool().query('SELECT * FROM public.programs WHERE slug = $1 LIMIT 1', [slug]);
+        return rows[0] ? mapDbProgram(rows[0]) : null;
+    }, async () => (await readStore()).programs.find((p) => p.slug === slug) || null);
 }
 
 export async function createUserProfile(input: Partial<UserProfile> & { email: string; fullName: string; role?: UserProfile['role'] }) {
-    return withSupabaseFallback('createUserProfile', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) {
-            throw new Error('Supabase admin client is unavailable.');
-        }
-
-        const id = input.id || crypto.randomUUID();
-        const profileRow = {
-            id,
-            auth_user_id: input.authUserId || null,
-            full_name: input.fullName,
-            username: input.username || input.email.split('@')[0].toLowerCase(),
-            email: input.email,
-            role: input.role || 'PARTICIPANT',
-            country: input.country || 'Global',
-            timezone: input.timezone || 'UTC',
-            short_bio: input.shortBio || '',
-            skills: input.skills || [],
-            education: input.education || '',
-            experience: input.experience || '',
-            github: input.github || '',
-            linkedin: input.linkedin || '',
-            portfolio: input.portfolio || '',
-            website: input.website || '',
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString()
-        };
-
-        const { data, error } = await admin.from('profiles').upsert(profileRow, { onConflict: 'id' }).select().single();
-        if (error) {
-            throw error;
-        }
-
-        return mapDbProfile(data);
+    return withPostgresFallback('createUserProfile', async () => {
+        const id = input.id || uuidv4();
+        const { rows } = await getAletCloudPool().query(
+            `INSERT INTO public.profiles
+              (id, auth_user_id, full_name, username, email, role, country, timezone, short_bio,
+               skills, education, experience, github, linkedin, portfolio, website)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16)
+             ON CONFLICT (email) DO NOTHING
+             RETURNING *`,
+            [id, input.authUserId || null, input.fullName, input.username || input.email.split('@')[0].toLowerCase(),
+             input.email.toLowerCase(), input.role || 'PARTICIPANT', input.country || 'Global', input.timezone || 'UTC',
+             input.shortBio || null, JSON.stringify(input.skills || []), input.education || null, input.experience || null,
+             input.github || null, input.linkedin || null, input.portfolio || null, input.website || null]
+        );
+        if (rows[0]) return mapDbProfile(rows[0]);
+        const existing = await getAletCloudPool().query('SELECT * FROM public.profiles WHERE email = $1 LIMIT 1', [input.email.toLowerCase()]);
+        if (!existing.rows[0]) throw new Error('Profile insert conflicted but the existing profile could not be loaded.');
+        return mapDbProfile(existing.rows[0]);
     }, async () => {
         const data = await readStore();
-        const existing = data.profiles.find((profile) => profile.email.toLowerCase() === input.email.toLowerCase());
+        const existing = data.profiles.find((p) => p.email.toLowerCase() === input.email.toLowerCase());
         if (existing) return existing;
-
         const profile: UserProfile = {
-            id: input.id || uuidv4(),
-            authUserId: input.authUserId || uuidv4(),
-            fullName: input.fullName,
-            username: input.username || input.email.split('@')[0].toLowerCase(),
-            email: input.email,
-            role: input.role || 'PARTICIPANT',
-            country: input.country || 'Global',
-            timezone: input.timezone || 'UTC',
-            shortBio: input.shortBio || '',
-            skills: input.skills || [],
-            education: input.education || '',
-            experience: input.experience || '',
-            github: input.github || '',
-            linkedin: input.linkedin || '',
-            portfolio: input.portfolio || '',
-            website: input.website || '',
-            createdAt: new Date().toISOString()
+            id: input.id || uuidv4(), authUserId: input.authUserId || uuidv4(), fullName: input.fullName,
+            username: input.username || input.email.split('@')[0].toLowerCase(), email: input.email,
+            role: input.role || 'PARTICIPANT', country: input.country || 'Global', timezone: input.timezone || 'UTC',
+            shortBio: input.shortBio || '', skills: input.skills || [], education: input.education || '',
+            experience: input.experience || '', github: input.github || '', linkedin: input.linkedin || '',
+            portfolio: input.portfolio || '', website: input.website || '', createdAt: new Date().toISOString()
         };
-
-        data.profiles.push(profile);
-        await saveStore(data);
-        return profile;
+        data.profiles.push(profile); await saveStore(data); return profile;
     });
 }
 
 export async function getProfileByEmail(email: string) {
-    return withSupabaseFallback('getProfileByEmail', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) {
-            throw new Error('Supabase admin client is unavailable.');
-        }
-
-        const { data, error } = await admin.from('profiles').select('*').eq('email', email.toLowerCase()).maybeSingle();
-        if (error) {
-            throw error;
-        }
-
-        return data ? mapDbProfile(data) : null;
-    }, async () => {
-        const data = await readStore();
-        return data.profiles.find((profile) => profile.email.toLowerCase() === email.toLowerCase()) || null;
-    });
+    return withPostgresFallback('getProfileByEmail', async () => {
+        const { rows } = await getAletCloudPool().query('SELECT * FROM public.profiles WHERE lower(email) = lower($1) LIMIT 1', [email]);
+        return rows[0] ? mapDbProfile(rows[0]) : null;
+    }, async () => (await readStore()).profiles.find((p) => p.email.toLowerCase() === email.toLowerCase()) || null);
 }
 
 export async function getApplicationsByUser(userId: string) {
-    return withSupabaseFallback('getApplicationsByUser', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) {
-            throw new Error('Supabase admin client is unavailable.');
-        }
-
-        const { data, error } = await admin.from('applications').select('*').eq('applicant_id', userId);
-        if (error) {
-            throw error;
-        }
-
-        return (data ?? []).map(mapDbApplication);
-    }, async () => {
-        const data = await readStore();
-        return data.applications.filter((application) => application.applicantId === userId);
-    });
+    return withPostgresFallback('getApplicationsByUser', async () => {
+        const { rows } = await getAletCloudPool().query('SELECT * FROM public.applications WHERE applicant_id = $1 ORDER BY submitted_at DESC', [userId]);
+        return rows.map(mapDbApplication);
+    }, async () => (await readStore()).applications.filter((a) => a.applicantId === userId));
 }
 
 export async function getApplicationsForProgram(programId: string) {
-    return withSupabaseFallback('getApplicationsForProgram', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) {
-            throw new Error('Supabase admin client is unavailable.');
-        }
-
-        const { data, error } = await admin.from('applications').select('*').eq('program_id', programId);
-        if (error) {
-            throw error;
-        }
-
-        return (data ?? []).map(mapDbApplication);
-    }, async () => {
-        const data = await readStore();
-        return data.applications.filter((application) => application.programId === programId);
-    });
+    return withPostgresFallback('getApplicationsForProgram', async () => {
+        const { rows } = await getAletCloudPool().query('SELECT * FROM public.applications WHERE program_id = $1 ORDER BY submitted_at DESC', [programId]);
+        return rows.map(mapDbApplication);
+    }, async () => (await readStore()).applications.filter((a) => a.programId === programId));
 }
 
 export async function createApplication(payload: Omit<Application, 'id' | 'status' | 'submittedAt'> & { applicationId?: string }) {
-    return withSupabaseFallback('createApplication', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) {
-            throw new Error('Supabase admin client is unavailable.');
-        }
-
-        const existing = await admin
-            .from('applications')
-            .select('*')
-            .eq('program_id', payload.programId)
-            .eq('applicant_id', payload.applicantId)
-            .maybeSingle();
-
-        if (existing.data) {
-            return mapDbApplication(existing.data);
-        }
-
-        const insertPayload = {
-            id: payload.applicationId || crypto.randomUUID(),
-            program_id: payload.programId,
-            applicant_id: payload.applicantId,
-            full_name: payload.fullName,
-            email: payload.email,
-            country: payload.country,
-            timezone: payload.timezone,
-            education: payload.education,
-            experience: payload.experience,
-            skills: payload.skills,
-            motivation: payload.motivation,
-            github: payload.github ?? '',
-            linkedin: payload.linkedin ?? '',
-            portfolio: payload.portfolio ?? '',
-            availability: payload.availability,
-            answers: payload.answers ?? {},
-            status: 'SUBMITTED',
-            submitted_at: new Date().toISOString()
-        };
-
-        const { data, error } = await admin.from('applications').insert(insertPayload).select().single();
-        if (error) {
-            throw error;
-        }
-
-        return mapDbApplication(data);
+    return withPostgresFallback('createApplication', async () => {
+        const { rows } = await getAletCloudPool().query(
+            `INSERT INTO public.applications
+              (id, program_id, applicant_id, full_name, email, country, timezone, education, experience,
+               skills, motivation, github, linkedin, portfolio, availability, answers, status)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11,$12,$13,$14,$15,$16::jsonb,'SUBMITTED')
+             ON CONFLICT (program_id, applicant_id) DO NOTHING
+             RETURNING *`,
+            [payload.applicationId || uuidv4(), payload.programId, payload.applicantId, payload.fullName,
+             payload.email, payload.country, payload.timezone, payload.education, payload.experience,
+             JSON.stringify(payload.skills || []), payload.motivation, payload.github || null, payload.linkedin || null,
+             payload.portfolio || null, payload.availability || 'SELF_PACED', JSON.stringify(payload.answers || {})]
+        );
+        if (rows[0]) return mapDbApplication(rows[0]);
+        const existing = await getAletCloudPool().query(
+            'SELECT * FROM public.applications WHERE program_id = $1 AND applicant_id = $2 LIMIT 1',
+            [payload.programId, payload.applicantId]
+        );
+        if (!existing.rows[0]) throw new Error('Application conflict could not be resolved.');
+        return mapDbApplication(existing.rows[0]);
     }, async () => {
         const data = await readStore();
-        const duplicate = data.applications.find(
-            (application) =>
-                application.programId === payload.programId &&
-                application.applicantId === payload.applicantId
-        );
-
-        if (duplicate) {
-            return duplicate;
-        }
-
-        const application: Application = {
-            id: payload.applicationId || uuidv4(),
-            ...payload,
-            status: 'SUBMITTED',
-            submittedAt: new Date().toISOString()
-        };
-
-        data.applications.push(application);
-        await saveStore(data);
-        return application;
+        const existing = data.applications.find((a) => a.programId === payload.programId && a.applicantId === payload.applicantId);
+        if (existing) return existing;
+        const application: Application = { id: payload.applicationId || uuidv4(), ...payload, status: 'SUBMITTED', submittedAt: new Date().toISOString() };
+        data.applications.push(application); await saveStore(data); return application;
     });
 }
 
 export async function setApplicationStatus(applicationId: string, status: Application['status']) {
-    return withSupabaseFallback('setApplicationStatus', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) {
-            throw new Error('Supabase admin client is unavailable.');
-        }
-
-        const { data, error } = await admin.from('applications').update({ status }).eq('id', applicationId).select().single();
-        if (error) {
-            throw error;
-        }
-
-        return mapDbApplication(data);
+    return withPostgresFallback('setApplicationStatus', async () => {
+        const { rows } = await getAletCloudPool().query(
+            'UPDATE public.applications SET status = $1 WHERE id = $2 RETURNING *', [status, applicationId]
+        );
+        return rows[0] ? mapDbApplication(rows[0]) : null;
     }, async () => {
-        const data = await readStore();
-        const application = data.applications.find((item) => item.id === applicationId);
-        if (!application) return null;
-        application.status = status;
-        await saveStore(data);
-        return application;
+        const data = await readStore(); const item = data.applications.find((a) => a.id === applicationId);
+        if (!item) return null; item.status = status; await saveStore(data); return item;
     });
 }
 
 export async function createProgramRecord(input: Omit<Program, 'id' | 'slug' | 'createdAt' | 'updatedAt' | 'currentParticipants'> & { slug?: string }) {
-    return withSupabaseFallback('createProgramRecord', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) {
-            throw new Error('Supabase admin client is unavailable.');
-        }
-
+    return withPostgresFallback('createProgramRecord', async () => {
         const title = input.title.trim();
-        const slug = input.slug || title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-        const record = {
-            slug,
-            title,
-            category: input.category,
-            short_description: input.shortDescription,
-            description: input.description,
-            duration: input.duration,
-            difficulty: input.difficulty,
-            delivery_mode: input.deliveryMode,
-            eligibility: input.eligibility,
-            start_date: input.startDate,
-            end_date: input.endDate,
-            application_deadline: input.applicationDeadline,
-            available_seats: input.availableSeats || 20,
-            current_participants: 0,
-            status: input.status,
-            skills: input.skills || [],
-            learning_outcomes: input.learningOutcomes || [],
-            requirements: input.requirements || [],
-            application_questions: input.applicationQuestions || [],
-            community_url: input.communityUrl ?? null,
-            community_platform: input.communityPlatform ?? null,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString()
-        };
-
-        const { data, error } = await admin.from('programs').insert(record).select().single();
-        if (error) {
-            throw error;
-        }
-
-        return mapDbProgram(data);
+        const slug = input.slug || title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+        const { rows } = await getAletCloudPool().query(
+            `INSERT INTO public.programs
+             (slug,title,category,short_description,description,duration,difficulty,delivery_mode,eligibility,
+              start_date,end_date,application_deadline,available_seats,current_participants,status,skills,
+              learning_outcomes,requirements,application_questions,community_url,community_platform)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,0,$14,$15::jsonb,$16::jsonb,$17::jsonb,$18::jsonb,$19,$20)
+             RETURNING *`,
+            [slug,title,input.category,input.shortDescription,input.description,input.duration,input.difficulty,
+             input.deliveryMode,input.eligibility,input.startDate,input.endDate,input.applicationDeadline,
+             input.availableSeats || 20,input.status,JSON.stringify(input.skills || []),
+             JSON.stringify(input.learningOutcomes || []),JSON.stringify(input.requirements || []),
+             JSON.stringify(input.applicationQuestions || []),input.communityUrl || null,input.communityPlatform || null]
+        );
+        return mapDbProgram(rows[0]);
     }, async () => {
-        const data = await readStore();
-        const title = input.title.trim();
+        const data = await readStore(); const title = input.title.trim();
         const slug = input.slug || title.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-        const program: Program = {
-            ...input,
-            id: uuidv4(),
-            slug,
-            currentParticipants: 0,
-            availableSeats: input.availableSeats || 20,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
-        };
-        data.programs.push(program);
-        await saveStore(data);
-        return program;
+        const program: Program = { ...input, id: uuidv4(), slug, currentParticipants: 0,
+            availableSeats: input.availableSeats || 20, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+        data.programs.push(program); await saveStore(data); return program;
     });
 }
 
 export async function getEnrollmentForParticipant(programId: string, participantId: string) {
-    return withSupabaseFallback('getEnrollmentForParticipant', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) {
-            throw new Error('Supabase admin client is unavailable.');
-        }
-
-        const { data, error } = await admin.from('enrollments').select('*').eq('program_id', programId).eq('participant_id', participantId).maybeSingle();
-        if (error) {
-            throw error;
-        }
-
-        return data ? mapDbEnrollment(data) : null;
-    }, async () => {
-        const data = await readStore();
-        return data.enrollments.find((enrollment) => enrollment.programId === programId && enrollment.participantId === participantId) || null;
-    });
+    return withPostgresFallback('getEnrollmentForParticipant', async () => {
+        const { rows } = await getAletCloudPool().query(
+            'SELECT * FROM public.enrollments WHERE program_id = $1 AND participant_id = $2 LIMIT 1',
+            [programId, participantId]
+        );
+        return rows[0] ? mapDbEnrollment(rows[0]) : null;
+    }, async () => (await readStore()).enrollments.find((e) => e.programId === programId && e.participantId === participantId) || null);
 }
 
 export async function canAccessProgramCommunity(programId: string, participantId: string) {
-    return withSupabaseFallback('canAccessProgramCommunity', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) {
-            throw new Error('Supabase admin client is unavailable.');
-        }
-
-        const [enrollmentResult, applicationResult] = await Promise.all([
-            admin.from('enrollments').select('*').eq('program_id', programId).eq('participant_id', participantId).maybeSingle(),
-            admin.from('applications').select('*').eq('program_id', programId).eq('applicant_id', participantId).maybeSingle()
-        ]);
-
-        if (enrollmentResult.error) {
-            throw enrollmentResult.error;
-        }
-
-        if (applicationResult.error) {
-            throw applicationResult.error;
-        }
-
-        const enrollment = enrollmentResult.data ? mapDbEnrollment(enrollmentResult.data) : null;
-        const application = applicationResult.data ? mapDbApplication(applicationResult.data) : null;
-
-        const hasAllowedEnrollment = enrollment ? ['ENROLLED', 'ACTIVE', 'COMPLETED'].includes(enrollment.status) : false;
-        const hasAcceptedApplication = application ? ['ACCEPTED', 'SHORTLISTED'].includes(application.status) : false;
-
-        return hasAllowedEnrollment || hasAcceptedApplication;
+    return withPostgresFallback('canAccessProgramCommunity', async () => {
+        const { rows } = await getAletCloudPool().query(
+            `SELECT EXISTS (
+               SELECT 1 FROM public.enrollments WHERE program_id = $1 AND participant_id = $2 AND status IN ('ENROLLED','ACTIVE','COMPLETED')
+             ) OR EXISTS (
+               SELECT 1 FROM public.applications WHERE program_id = $1 AND applicant_id = $2 AND status IN ('ACCEPTED','SHORTLISTED')
+             ) AS allowed`,
+            [programId, participantId]
+        );
+        return Boolean(rows[0]?.allowed);
     }, async () => {
         const data = await readStore();
-        const enrollment = data.enrollments.find(
-            (item) => item.programId === programId && item.participantId === participantId
-        );
-        const application = data.applications.find(
-            (item) => item.programId === programId && item.applicantId === participantId
-        );
-
-        const hasAllowedEnrollment = enrollment ? ['ENROLLED', 'ACTIVE', 'COMPLETED'].includes(enrollment.status) : false;
-        const hasAcceptedApplication = application ? ['ACCEPTED', 'SHORTLISTED'].includes(application.status) : false;
-
-        return hasAllowedEnrollment || hasAcceptedApplication;
+        const e = data.enrollments.find((x) => x.programId === programId && x.participantId === participantId);
+        const a = data.applications.find((x) => x.programId === programId && x.applicantId === participantId);
+        return Boolean((e && ['ENROLLED','ACTIVE','COMPLETED'].includes(e.status)) || (a && ['ACCEPTED','SHORTLISTED'].includes(a.status)));
     });
 }
 
 export async function enrollParticipant(programId: string, participantId: string) {
-    return withSupabaseFallback('enrollParticipant', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) {
-            throw new Error('Supabase admin client is unavailable.');
-        }
-
-        const existing = await admin.from('enrollments').select('*').eq('program_id', programId).eq('participant_id', participantId).maybeSingle();
-        if (existing.error) {
-            throw existing.error;
-        }
-
-        if (existing.data) {
-            return mapDbEnrollment(existing.data);
-        }
-
-        const { data, error } = await admin.from('enrollments').insert({
-            program_id: programId,
-            participant_id: participantId,
-            status: 'ENROLLED',
-            joined_at: new Date().toISOString()
-        }).select().single();
-
-        if (error) {
-            throw error;
-        }
-
-        return mapDbEnrollment(data);
+    return withPostgresFallback('enrollParticipant', async () => {
+        const { rows } = await getAletCloudPool().query(
+            `INSERT INTO public.enrollments (program_id, participant_id, status)
+             VALUES ($1,$2,'ENROLLED')
+             ON CONFLICT (program_id, participant_id) DO UPDATE SET program_id = EXCLUDED.program_id
+             RETURNING *`,
+            [programId, participantId]
+        );
+        return mapDbEnrollment(rows[0]);
     }, async () => {
         const data = await readStore();
-        const existing = await getEnrollmentForParticipant(programId, participantId);
+        const existing = data.enrollments.find((e) => e.programId === programId && e.participantId === participantId);
         if (existing) return existing;
-
-        const enrollment: Enrollment = {
-            id: uuidv4(),
-            programId,
-            participantId,
-            status: 'ENROLLED',
-            joinedAt: new Date().toISOString()
-        };
-
-        data.enrollments.push(enrollment);
-        await saveStore(data);
-        return enrollment;
+        const enrollment: Enrollment = { id: uuidv4(), programId, participantId, status: 'ENROLLED', joinedAt: new Date().toISOString() };
+        data.enrollments.push(enrollment); await saveStore(data); return enrollment;
     });
 }
 
 export async function markParticipantCompleted(programId: string, participantId: string) {
-    return withSupabaseFallback('markParticipantCompleted', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) {
-            throw new Error('Supabase admin client is unavailable.');
-        }
-
-        const { data, error } = await admin
-            .from('enrollments')
-            .update({ status: 'COMPLETED', completed_at: new Date().toISOString() })
-            .eq('program_id', programId)
-            .eq('participant_id', participantId)
-            .select()
-            .single();
-
-        if (error) {
-            throw error;
-        }
-
-        return mapDbEnrollment(data);
+    return withPostgresFallback('markParticipantCompleted', async () => {
+        const client = await getAletCloudPool().connect();
+        try {
+            await client.query('BEGIN');
+            const updated = await client.query(
+                `UPDATE public.enrollments SET status = 'COMPLETED', completed_at = COALESCE(completed_at, now())
+                 WHERE program_id = $1 AND participant_id = $2 RETURNING *`,
+                [programId, participantId]
+            );
+            if (!updated.rows[0]) { await client.query('ROLLBACK'); return null; }
+            await client.query(
+                `INSERT INTO public.completion_records (program_id, participant_id, status)
+                 SELECT $1, $2, 'COMPLETED'
+                 WHERE NOT EXISTS (SELECT 1 FROM public.completion_records WHERE program_id = $1 AND participant_id = $2 AND status = 'COMPLETED')`,
+                [programId, participantId]
+            );
+            await client.query('COMMIT');
+            return mapDbEnrollment(updated.rows[0]);
+        } catch (error) { await client.query('ROLLBACK'); throw error; }
+        finally { client.release(); }
     }, async () => {
-        const data = await readStore();
-        const enrollment = data.enrollments.find(
-            (item) => item.programId === programId && item.participantId === participantId
-        );
-
-        if (!enrollment) return null;
-
-        enrollment.status = 'COMPLETED';
-        enrollment.completedAt = new Date().toISOString();
-        await saveStore(data);
-        return enrollment;
+        const data = await readStore(); const e = data.enrollments.find((x) => x.programId === programId && x.participantId === participantId);
+        if (!e) return null; e.status = 'COMPLETED'; e.completedAt = new Date().toISOString(); await saveStore(data); return e;
     });
 }
 
 export async function createCertificateForProgram(programId: string, participantId: string) {
-    return withSupabaseFallback('createCertificateForProgram', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) {
-            throw new Error('Supabase admin client is unavailable.');
-        }
-
-        const existingResult = await admin.from('certificates').select('*')
-            .eq('program_id', programId).eq('participant_id', participantId).maybeSingle();
-        if (existingResult.error) throw existingResult.error;
-        if (existingResult.data) return mapDbCertificate(existingResult.data);
-
-        const [programResult, participantResult, enrollmentResult, templateResult] = await Promise.all([
-            admin.from('programs').select('*').eq('id', programId).maybeSingle(),
-            admin.from('profiles').select('*').eq('id', participantId).maybeSingle(),
-            admin.from('enrollments').select('*').eq('program_id', programId).eq('participant_id', participantId).maybeSingle(),
-            admin.from('certificate_templates').select('certificate_title').eq('program_id', programId).maybeSingle()
-        ]);
-
-        if (programResult.error) throw programResult.error;
-        if (participantResult.error) throw participantResult.error;
-        if (enrollmentResult.error) throw enrollmentResult.error;
-        if (templateResult.error && templateResult.error.code !== '42P01') throw templateResult.error;
-
-        const program = programResult.data ? mapDbProgram(programResult.data) : null;
-        const participant = participantResult.data ? mapDbProfile(participantResult.data) : null;
-        const enrollment = enrollmentResult.data ? mapDbEnrollment(enrollmentResult.data) : null;
-
-        if (!program || !participant || !enrollment || enrollment.status !== 'COMPLETED') {
-            return null;
-        }
-
-        const verificationCode = generateVerificationCode();
-        const certificateNumber = generateCertificateNumber();
-        const certificateRecord = {
-            certificate_number: certificateNumber,
-            verification_code: verificationCode,
-            participant_id: participantId,
-            program_id: programId,
-            cohort_id: null,
-            certificate_title: templateResult.data?.certificate_title || 'Certificate of Completion',
-            issued_at: new Date().toISOString(),
-            completed_at: enrollment.completedAt || new Date().toISOString(),
-            status: 'ACTIVE',
-            pdf_path: `/certificates/${participant.fullName.toLowerCase().replace(/\s+/g, '-')}-${verificationCode.toLowerCase()}.pdf`,
-            verification_url: `${appUrl}/certificates/verify/${verificationCode}`,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString()
-        };
-
-        const { data, error } = await admin.from('certificates')
-            .upsert(certificateRecord, { onConflict: 'participant_id,program_id', ignoreDuplicates: true })
-            .select().maybeSingle();
-        if (error) throw error;
-        if (data) return mapDbCertificate(data);
-
-        const { data: existing, error: reloadError } = await admin.from('certificates').select('*')
-            .eq('program_id', programId).eq('participant_id', participantId).single();
-        if (reloadError) throw reloadError;
-        return mapDbCertificate(existing);
+    return withPostgresFallback('createCertificateForProgram', async () => {
+        const client = await getAletCloudPool().connect();
+        try {
+            await client.query('BEGIN');
+            const existing = await client.query('SELECT * FROM public.certificates WHERE program_id = $1 AND participant_id = $2 LIMIT 1', [programId, participantId]);
+            if (existing.rows[0]) { await client.query('COMMIT'); return mapDbCertificate(existing.rows[0]); }
+            const lookup = await client.query(
+                `SELECT pr.*, p.full_name, e.completed_at, ct.certificate_title
+                 FROM public.programs pr
+                 JOIN public.profiles p ON p.id = $2
+                 JOIN public.enrollments e ON e.program_id = pr.id AND e.participant_id = p.id
+                 LEFT JOIN public.certificate_templates ct ON ct.program_id = pr.id
+                 WHERE pr.id = $1 AND e.status = 'COMPLETED'
+                 LIMIT 1`,
+                [programId, participantId]
+            );
+            if (!lookup.rows[0]) { await client.query('COMMIT'); return null; }
+            const record = lookup.rows[0];
+            const verificationCode = generateVerificationCode();
+            const certificateNumber = generateCertificateNumber();
+            const safeName = String(record.full_name).toLowerCase().replace(/\\s+/g, '-');
+            const pdfPath = `/certificates/${safeName}-${verificationCode.toLowerCase()}.pdf`;
+            const verificationUrl = `${appUrl}/certificates/verify/${verificationCode}`;
+            const inserted = await client.query(
+                `INSERT INTO public.certificates
+                 (certificate_number, verification_code, participant_id, program_id, certificate_title,
+                  issued_at, completed_at, status, pdf_path, verification_url)
+                 VALUES ($1,$2,$3,$4,$5,now(),COALESCE($6,now()),'ACTIVE',$7,$8)
+                 ON CONFLICT (participant_id, program_id) DO NOTHING
+                 RETURNING *`,
+                [certificateNumber, verificationCode, participantId, programId,
+                 record.certificate_title || 'Certificate of Completion', record.completed_at, pdfPath, verificationUrl]
+            );
+            if (inserted.rows[0]) {
+                await client.query('COMMIT');
+                return mapDbCertificate(inserted.rows[0]);
+            }
+            const reload = await client.query('SELECT * FROM public.certificates WHERE program_id = $1 AND participant_id = $2', [programId, participantId]);
+            await client.query('COMMIT');
+            return reload.rows[0] ? mapDbCertificate(reload.rows[0]) : null;
+        } catch (error) { await client.query('ROLLBACK'); throw error; }
+        finally { client.release(); }
     }, async () => {
-        const data = await readStore();
-        const program = data.programs.find((item) => item.id === programId);
-        const participant = data.profiles.find((item) => item.id === participantId);
-        const enrollment = data.enrollments.find((item) => item.programId === programId && item.participantId === participantId);
-        const existing = data.certificates.find((item) => item.programId === programId && item.participantId === participantId);
+        const data = await readStore(); const program = data.programs.find((x) => x.id === programId);
+        const participant = data.profiles.find((x) => x.id === participantId);
+        const enrollment = data.enrollments.find((x) => x.programId === programId && x.participantId === participantId);
+        const existing = data.certificates.find((x) => x.programId === programId && x.participantId === participantId);
         if (existing) return existing;
-
-        if (!program || !participant || !enrollment || enrollment.status !== 'COMPLETED') {
-            return null;
-        }
-
+        if (!program || !participant || !enrollment || enrollment.status !== 'COMPLETED') return null;
         const verificationCode = generateVerificationCode();
-        const certificateNumber = generateCertificateNumber();
-        const certificate: Certificate = {
-            id: uuidv4(),
-            certificateNumber,
-            verificationCode,
-            participantId,
-            programId,
-            cohortId: undefined,
-            certificateTitle: 'Certificate of Completion',
-            issueDate: new Date().toISOString(),
-            completedAt: enrollment.completedAt || new Date().toISOString(),
-            status: 'ACTIVE',
-            pdfPath: `/certificates/${participant.fullName.toLowerCase().replace(/\s+/g, '-')}-${verificationCode.toLowerCase()}.pdf`,
-            verificationUrl: `${appUrl}/certificates/verify/${verificationCode}`,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString()
-        };
-
-        data.certificates.push(certificate);
-        await saveStore(data);
-        return certificate;
+        const certificate: Certificate = { id: uuidv4(), certificateNumber: generateCertificateNumber(), verificationCode,
+            participantId, programId, certificateTitle: 'Certificate of Completion', issueDate: new Date().toISOString(),
+            completedAt: enrollment.completedAt || new Date().toISOString(), status: 'ACTIVE',
+            pdfPath: `/certificates/${participant.fullName.toLowerCase().replace(/\\s+/g, '-')}-${verificationCode.toLowerCase()}.pdf`,
+            verificationUrl: `${appUrl}/certificates/verify/${verificationCode}`, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+        data.certificates.push(certificate); await saveStore(data); return certificate;
     });
 }
 
 export async function verifyCertificateByCode(code: string) {
     const normalizedCode = code.trim().toUpperCase();
-    return withSupabaseFallback('verifyCertificateByCode', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) throw new Error('Supabase admin client is unavailable.');
-        const { data: record, error } = await admin.from('certificates').select('*')
-            .eq('verification_code', normalizedCode).maybeSingle();
-        if (error) throw error;
-        if (!record) return { found: false, certificate: null, revoked: false };
-        const [profileResult, programResult, templateResult] = await Promise.all([
-            admin.from('profiles').select('full_name').eq('id', record.participant_id).maybeSingle(),
-            admin.from('programs').select('title,category').eq('id', record.program_id).maybeSingle(),
-            admin.from('certificate_templates').select('issuer_name').eq('program_id', record.program_id).maybeSingle()
-        ]);
-        if (profileResult.error || programResult.error) throw profileResult.error || programResult.error;
-        if (templateResult.error && templateResult.error.code !== '42P01') throw templateResult.error;
-        return {
-            found: true,
-            certificate: mapDbCertificate(record),
-            revoked: record.status === 'REVOKED',
-            participantName: profileResult.data?.full_name || 'Participant',
-            programTitle: programResult.data?.title || 'Program',
-            programCategory: programResult.data?.category || 'Technology',
-            issuerName: templateResult.data?.issuer_name || 'TIKSE TECH'
-        };
+    return withPostgresFallback('verifyCertificateByCode', async () => {
+        const { rows } = await getAletCloudPool().query(
+            `SELECT c.*, p.full_name AS participant_name, pr.title AS program_title,
+                    pr.category AS program_category, COALESCE(ct.issuer_name, 'TIKSE TECH') AS issuer_name
+             FROM public.certificates c
+             LEFT JOIN public.profiles p ON p.id = c.participant_id
+             LEFT JOIN public.programs pr ON pr.id = c.program_id
+             LEFT JOIN public.certificate_templates ct ON ct.program_id = c.program_id
+             WHERE c.verification_code = $1 LIMIT 1`,
+            [normalizedCode]
+        );
+        const row = rows[0];
+        if (!row) return { found: false, certificate: null, revoked: false };
+        return { found: true, certificate: mapDbCertificate(row), revoked: row.status === 'REVOKED',
+            participantName: row.participant_name || 'Participant', programTitle: row.program_title || 'Program',
+            programCategory: row.program_category || 'Technology', issuerName: row.issuer_name || 'TIKSE TECH' };
     }, async () => {
-        const data = await readStore();
-        const certificate = data.certificates.find((item) => item.verificationCode === normalizedCode);
+        const data = await readStore(); const certificate = data.certificates.find((x) => x.verificationCode === normalizedCode);
         if (!certificate) return { found: false, certificate: null, revoked: false };
-        const participant = data.profiles.find((item) => item.id === certificate.participantId);
-        const program = data.programs.find((item) => item.id === certificate.programId);
-        return {
-            found: true,
-            certificate,
-            revoked: certificate.status === 'REVOKED',
-            participantName: participant?.fullName || 'Participant',
-            programTitle: program?.title || 'Program',
-            programCategory: program?.category || 'Technology',
-            issuerName: 'TIKSE TECH'
-        };
+        const participant = data.profiles.find((x) => x.id === certificate.participantId);
+        const program = data.programs.find((x) => x.id === certificate.programId);
+        return { found: true, certificate, revoked: certificate.status === 'REVOKED',
+            participantName: participant?.fullName || 'Participant', programTitle: program?.title || 'Program',
+            programCategory: program?.category || 'Technology', issuerName: 'TIKSE TECH' };
     });
 }
 
 export async function revokeCertificate(certificateId: string, reason: string, revokedBy: string) {
-    return withSupabaseFallback('revokeCertificate', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) {
-            throw new Error('Supabase admin client is unavailable.');
-        }
-
-        const { data, error } = await admin
-            .from('certificates')
-            .update({
-                status: 'REVOKED',
-                revoked_at: new Date().toISOString(),
-                revocation_reason: reason,
-                revoked_by: revokedBy,
-                updated_at: new Date().toISOString()
-            })
-            .eq('id', certificateId)
-            .select()
-            .single();
-
-        if (error) {
-            throw error;
-        }
-
-        return mapDbCertificate(data);
+    return withPostgresFallback('revokeCertificate', async () => {
+        const client = await getAletCloudPool().connect();
+        try {
+            await client.query('BEGIN');
+            const { rows } = await client.query(
+                `UPDATE public.certificates SET status = 'REVOKED', revoked_at = now(),
+                    revocation_reason = $1, revoked_by = $2, updated_at = now()
+                 WHERE id = $3 RETURNING *`,
+                [reason, revokedBy, certificateId]
+            );
+            if (!rows[0]) { await client.query('ROLLBACK'); return null; }
+            await client.query(
+                `INSERT INTO public.audit_logs (actor, action, entity, entity_id, metadata)
+                 VALUES ($1, 'CERTIFICATE_REVOKED', 'certificates', $2, $3::jsonb)`,
+                [revokedBy, certificateId, JSON.stringify({ reason })]
+            );
+            await client.query('COMMIT');
+            return mapDbCertificate(rows[0]);
+        } catch (error) { await client.query('ROLLBACK'); throw error; }
+        finally { client.release(); }
     }, async () => {
-        const data = await readStore();
-        const certificate = data.certificates.find((item) => item.id === certificateId);
+        const data = await readStore(); const certificate = data.certificates.find((x) => x.id === certificateId);
         if (!certificate) return null;
-
-        certificate.status = 'REVOKED';
-        certificate.revokedAt = new Date().toISOString();
-        certificate.revocationReason = reason;
-        certificate.revokedBy = revokedBy;
-        certificate.updatedAt = new Date().toISOString();
-        await saveStore(data);
-        return certificate;
+        certificate.status = 'REVOKED'; certificate.revokedAt = new Date().toISOString();
+        certificate.revocationReason = reason; certificate.revokedBy = revokedBy; certificate.updatedAt = new Date().toISOString();
+        await saveStore(data); return certificate;
     });
 }
 
 export async function getAdminStats() {
-    return withSupabaseFallback('getAdminStats', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) {
-            throw new Error('Supabase admin client is unavailable.');
-        }
-
-        const [profilesResult, applicationsResult, programsResult, enrollmentsResult, certificatesResult] = await Promise.all([
-            admin.from('profiles').select('id', { count: 'exact' }),
-            admin.from('applications').select('id', { count: 'exact' }),
-            admin.from('programs').select('id', { count: 'exact' }).in('status', ['OPEN', 'IN_PROGRESS']),
-            admin.from('enrollments').select('id', { count: 'exact' }).in('status', ['ENROLLED', 'ACTIVE']),
-            admin.from('certificates').select('id', { count: 'exact' }).in('status', ['ACTIVE', 'REVOKED'])
-        ]);
-
-        const totalUsers = profilesResult.count ?? 0;
-        const totalApplicants = applicationsResult.count ?? 0;
-        const activePrograms = programsResult.count ?? 0;
-        const activeParticipants = enrollmentsResult.count ?? 0;
-        const certificatesIssued = certificatesResult.count ?? 0;
-
-        const { count: openApplicationsCount } = await admin.from('applications').select('id', { count: 'exact' }).in('status', ['SUBMITTED', 'UNDER_REVIEW']);
-        const { count: acceptedParticipantsCount } = await admin.from('applications').select('id', { count: 'exact' }).eq('status', 'ACCEPTED');
-        const { count: completedParticipantsCount } = await admin.from('enrollments').select('id', { count: 'exact' }).eq('status', 'COMPLETED');
-
-        return {
-            totalUsers,
-            totalApplicants,
-            activePrograms,
-            openApplications: openApplicationsCount ?? 0,
-            acceptedParticipants: acceptedParticipantsCount ?? 0,
-            activeParticipants,
-            completedParticipants: completedParticipantsCount ?? 0,
-            certificatesIssued
-        };
+    return withPostgresFallback('getAdminStats', async () => {
+        const { rows } = await getAletCloudPool().query(
+            `SELECT
+              (SELECT count(*)::int FROM public.profiles) AS total_users,
+              (SELECT count(*)::int FROM public.applications) AS total_applicants,
+              (SELECT count(*)::int FROM public.programs WHERE status IN ('OPEN','IN_PROGRESS')) AS active_programs,
+              (SELECT count(*)::int FROM public.applications WHERE status IN ('SUBMITTED','UNDER_REVIEW')) AS open_applications,
+              (SELECT count(*)::int FROM public.applications WHERE status = 'ACCEPTED') AS accepted_participants,
+              (SELECT count(*)::int FROM public.enrollments WHERE status IN ('ENROLLED','ACTIVE')) AS active_participants,
+              (SELECT count(*)::int FROM public.enrollments WHERE status = 'COMPLETED') AS completed_participants,
+              (SELECT count(*)::int FROM public.certificates WHERE status IN ('ACTIVE','REVOKED')) AS certificates_issued`
+        );
+        const r = rows[0];
+        return { totalUsers:r.total_users, totalApplicants:r.total_applicants, activePrograms:r.active_programs,
+            openApplications:r.open_applications, acceptedParticipants:r.accepted_participants,
+            activeParticipants:r.active_participants, completedParticipants:r.completed_participants,
+            certificatesIssued:r.certificates_issued };
     }, async () => {
         const data = await readStore();
-        return {
-            totalUsers: data.profiles.length,
-            totalApplicants: data.applications.length,
-            activePrograms: data.programs.filter((program) => program.status === 'OPEN' || program.status === 'IN_PROGRESS').length,
-            openApplications: data.applications.filter((application) => application.status === 'SUBMITTED' || application.status === 'UNDER_REVIEW').length,
-            acceptedParticipants: data.applications.filter((application) => application.status === 'ACCEPTED').length,
-            activeParticipants: data.enrollments.filter((enrollment) => enrollment.status === 'ENROLLED' || enrollment.status === 'ACTIVE').length,
-            completedParticipants: data.enrollments.filter((enrollment) => enrollment.status === 'COMPLETED').length,
-            certificatesIssued: data.certificates.filter((certificate) => certificate.status === 'ACTIVE' || certificate.status === 'REVOKED').length
-        };
+        return { totalUsers:data.profiles.length, totalApplicants:data.applications.length,
+            activePrograms:data.programs.filter((p) => ['OPEN','IN_PROGRESS'].includes(p.status)).length,
+            openApplications:data.applications.filter((a) => ['SUBMITTED','UNDER_REVIEW'].includes(a.status)).length,
+            acceptedParticipants:data.applications.filter((a) => a.status === 'ACCEPTED').length,
+            activeParticipants:data.enrollments.filter((e) => ['ENROLLED','ACTIVE'].includes(e.status)).length,
+            completedParticipants:data.enrollments.filter((e) => e.status === 'COMPLETED').length,
+            certificatesIssued:data.certificates.filter((c) => ['ACTIVE','REVOKED'].includes(c.status)).length };
     });
 }
 
 export async function getUserById(userId: string) {
-    return withSupabaseFallback('getUserById', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) {
-            throw new Error('Supabase admin client is unavailable.');
-        }
-
-        const { data, error } = await admin.from('profiles').select('*').eq('id', userId).maybeSingle();
-        if (error) {
-            throw error;
-        }
-
-        return data ? mapDbProfile(data) : null;
-    }, async () => {
-        const data = await readStore();
-        return data.profiles.find((profile) => profile.id === userId) || null;
-    });
+    return withPostgresFallback('getUserById', async () => {
+        const { rows } = await getAletCloudPool().query('SELECT * FROM public.profiles WHERE id = $1 LIMIT 1', [userId]);
+        return rows[0] ? mapDbProfile(rows[0]) : null;
+    }, async () => (await readStore()).profiles.find((p) => p.id === userId) || null);
 }
 
 export async function addAdminNote(applicationId: string, note: string) {
-    return withSupabaseFallback('addAdminNote', async () => {
-        const admin = getSupabaseAdminClient();
-        if (!admin) {
-            throw new Error('Supabase admin client is unavailable.');
-        }
-
-        const { error } = await admin.from('admin_notes').insert({
-            application_id: applicationId,
-            note,
-            created_at: new Date().toISOString()
-        });
-
-        if (error) {
-            throw error;
-        }
-
+    return withPostgresFallback('addAdminNote', async () => {
+        await getAletCloudPool().query(
+            'INSERT INTO public.admin_notes (application_id, note) VALUES ($1, $2)',
+            [applicationId, note]
+        );
         return true;
     }, async () => {
-        const data = await readStore();
-        data.adminNotes[applicationId] = note;
-        await saveStore(data);
-        return true;
+        const data = await readStore(); data.adminNotes[applicationId] = note; await saveStore(data); return true;
     });
 }
 
 export async function seedDemoData() {
+    if (!useLocalStore()) throw new Error('Demo seeding is only available in explicit local/test mode.');
     await saveStore(defaultData);
 }
