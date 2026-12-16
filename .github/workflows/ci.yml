@@ -1,8 +1,5 @@
 name: TIKSE TECH CI
 
-permissions:
-  contents: write
-
 on:
   push:
     branches: [main, 'feat/**', 'fix/**', 'transformation/**', 'migration/**']
@@ -96,20 +93,6 @@ jobs:
           END $$;
           ROLLBACK;
           SQL
-      - name: Add pinned Better Auth and PostgreSQL dependencies on migration branch
-        if: github.event_name == 'push' && github.ref == 'refs/heads/migration/aletcloud-postgres-auth'
-        run: |
-          npm install --save-exact --no-audit --no-fund better-auth@1.7.30 pg@8.23.1 bcryptjs@3.0.3
-          npm install --save-dev --save-exact --no-audit --no-fund @types/pg@8.23.1
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json
-          if git diff --cached --quiet; then
-            echo "Pinned dependencies are already committed."
-          else
-            git commit -m "build: add pinned Better Auth and PostgreSQL dependencies"
-            git push origin HEAD:migration/aletcloud-postgres-auth
-          fi
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
