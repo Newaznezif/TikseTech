@@ -10,7 +10,7 @@ import { getAletCloudPool } from '@/lib/aletcloud-db';
 import { appUrl } from '@/lib/env';
 
 function hasDatabaseAuth() {
-    return Boolean(process.env.DATABASE_URL && process.env.BETTER_AUTH_SECRET && process.env.BETTER_AUTH_URL);
+    return Boolean(process.env.DATABASE_URL && process.env.BETTER_AUTH_SECRET && process.env.BETTER_AUTH_URL && process.env.USE_LOCAL_STORE !== 'true' && process.env.NODE_ENV !== 'test');
 }
 
 export async function registerUser(formData: FormData) {
