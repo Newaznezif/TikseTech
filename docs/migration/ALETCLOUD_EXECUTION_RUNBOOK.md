@@ -38,6 +38,8 @@ Storage inventory: 9 private objects across the three buckets, totaling 1,134,32
 
 These are pre-migration source counts, not target counts. The migration script performs exact source/target row-count checks at execution time; do not rely on this snapshot as a substitute for that verification.
 
+Profile-to-auth mapping check: 6 of the 7 profiles have a valid `auth_user_id` link to one of the 6 Supabase Auth users. The remaining profile is an ADMIN-role profile with no auth ID and no matching auth-user email. It will be copied as an unlinked profile; the migration script will not attach it to another user by email. It cannot sign in until an administrator separately verifies and links it.
+
 ## Required private runtime variables
 
 Set these only on an isolated migration/staging runtime first. Do not commit them to GitHub or paste them into chat.
