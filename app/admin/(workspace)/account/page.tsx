@@ -10,7 +10,8 @@ export const metadata = { title: 'Admin profile & security | TIKSE TECH' };
 const messages: Record<string, { type: 'success' | 'error'; text: string }> = {
   'saved': { type: 'success', text: 'Administrator profile updated successfully.' },
   'email-pending': { type: 'success', text: 'A confirmation link has been sent to the new email address. Your sign-in email changes only after confirmation.' },
-  'email-change-unavailable': { type: 'error', text: 'Email changes are temporarily disabled until verified email delivery is configured. Your current sign-in email has not changed.' },
+  'email-change-unavailable': { type: 'error', text: 'Email changes are temporarily unavailable until verified email delivery is configured. Your current sign-in email has not changed.' },
+  'email-change-failed': { type: 'error', text: 'We could not send the email verification link. Your current sign-in email has not changed.' },
   'password-updated': { type: 'success', text: 'Administrator password updated successfully.' },
   'name': { type: 'error', text: 'Enter a full name between 2 and 160 characters.' },
   'length': { type: 'error', text: 'One or more profile fields exceed the allowed length.' },
