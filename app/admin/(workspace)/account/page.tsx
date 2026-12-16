@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { changeAdminPassword, requestAdminEmailChange, updateAdminProfile } from '@/actions/admin-account';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
-import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
 import { SectionLoadState } from '@/components/section-load-state';
 
 export const metadata = { title: 'Admin profile & security | TIKSE TECH' };
@@ -10,6 +10,7 @@ export const metadata = { title: 'Admin profile & security | TIKSE TECH' };
 const messages: Record<string, { type: 'success' | 'error'; text: string }> = {
   'saved': { type: 'success', text: 'Administrator profile updated successfully.' },
   'email-pending': { type: 'success', text: 'A confirmation link has been sent to the new email address. Your sign-in email changes only after confirmation.' },
+  'email-change-unavailable': { type: 'error', text: 'Email changes are temporarily disabled until verified email delivery is configured. Your current sign-in email has not changed.' },
   'password-updated': { type: 'success', text: 'Administrator password updated successfully.' },
   'name': { type: 'error', text: 'Enter a full name between 2 and 160 characters.' },
   'length': { type: 'error', text: 'One or more profile fields exceed the allowed length.' },
@@ -33,18 +34,23 @@ export default async function AdminAccountPage({ searchParams }: { searchParams?
   if (!hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) redirect('/dashboard');
 
   const params = searchParams ? await searchParams : {};
-  const supabase = await createSupabaseServerClient();
-  const [{ data: profile, error: profileError }, { data: { user: authUser } }] = await Promise.all([
-    supabase.from('profiles').select('full_name,email,country,timezone,short_bio,website,created_at,updated_at').eq('id', session.profileId).maybeSingle(),
-    supabase.auth.getUser()
-  ]);
+  let profile: any = null;
+  try {
+    const { rows } = await getAletCloudPool().query(
+      `SELECT full_name,email,country,timezone,short_bio,website,created_at,updated_at
+       FROM public.profiles WHERE id = $1 LIMIT 1`,
+      [session.profileId]
+    );
+    profile = rows[0] || null;
+  } catch (error) {
+    console.error('[admin-account] PostgreSQL profile query failed:', error);
+  }
 
-  if (profileError || !profile) {
-    console.error('[admin-account] Profile query failed:', profileError);
+  if (!profile) {
     return <main className="container-shell py-10"><SectionLoadState title="Administrator profile is unavailable" message="Your admin workspace is still protected. Profile details could not be loaded, and no changes have been made." href="/admin/account" linkLabel="Reload account settings" /></main>;
   }
 
-  const authEmail = authUser?.email || profile.email || session.email;
+  const authEmail = profile.email || session.email;
   const messageKey = typeof params.error === 'string' ? params.error : typeof params.saved === 'string' ? 'saved' : typeof params['email-pending'] === 'string' ? 'email-pending' : typeof params['password-updated'] === 'string' ? 'password-updated' : '';
   const notice = messages[messageKey];
 
