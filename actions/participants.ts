@@ -2,7 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
-import { getSupabaseAdminClient } from '@/lib/supabase';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
 
 const skillOptions = [
   'Programming', 'Web Development', 'Mobile Development', 'Cybersecurity',
@@ -32,53 +32,51 @@ export async function saveParticipantAdminAction(formData: FormData) {
   }
   if (!['ACTIVE', 'SUSPENDED'].includes(accountStatus)) throw new Error('Invalid account status.');
 
-  const admin = getSupabaseAdminClient();
-  if (!admin) throw new Error('Supabase server credentials are not configured.');
+  const client = await getAletCloudPool().connect();
+  try {
+    await client.query('BEGIN');
+    const beforeResult = await client.query(
+      `SELECT id, auth_user_id, role, participant_number, account_status
+       FROM public.profiles WHERE id = $1 FOR UPDATE`,
+      [participantId]
+    );
+    const before = beforeResult.rows[0];
+    if (!before || before.role !== 'PARTICIPANT') throw new Error('The participant record could not be found or is not editable.');
 
-  const { data: before, error: readError } = await admin.from('profiles')
-    .select('id, auth_user_id, role, participant_number, account_status').eq('id', participantId).maybeSingle();
-  if (readError || !before || before.role !== 'PARTICIPANT') {
-    throw new Error('The participant record could not be found or is not editable.');
-  }
+    await client.query(
+      `UPDATE public.profiles SET full_name = $1, country = $2, timezone = $3,
+          education = $4, experience = $5, skills = $6::jsonb,
+          participant_number = $7, account_status = $8, updated_at = now()
+       WHERE id = $9 AND role = 'PARTICIPANT'`,
+      [fullName, country || null, timezone || null, education || null, experience || null,
+        JSON.stringify(skills), participantNumber, accountStatus, participantId]
+    );
 
-  const { error } = await admin.from('profiles').update({
-    full_name: fullName,
-    country: country || null,
-    timezone: timezone || null,
-    education: education || null,
-    experience: experience || null,
-    skills,
-    participant_number: participantNumber,
-    account_status: accountStatus,
-    updated_at: new Date().toISOString()
-  }).eq('id', participantId).eq('role', 'PARTICIPANT');
-
-  if (error) {
-    if (error.code === '23505') throw new Error('That participant ID is already assigned to another account.');
-    throw new Error('Participant account could not be updated: ' + error.message);
-  }
-
-  if (before.auth_user_id) {
-    const { error: authError } = await admin.auth.admin.updateUserById(before.auth_user_id, {
-      ban_duration: accountStatus === 'SUSPENDED' ? '876000h' : 'none'
-    });
-    if (authError) {
-      await admin.from('profiles').update({ account_status: before.account_status || 'ACTIVE' }).eq('id', participantId);
-      throw new Error('Participant profile was saved, but authentication access could not be updated: ' + authError.message);
+    // Revoke every active Better Auth session on suspension. The authoritative
+    // account_status check in getSessionUser remains the second enforcement layer.
+    if (accountStatus === 'SUSPENDED' && before.auth_user_id) {
+      await client.query('DELETE FROM public."session" WHERE "userId" = $1', [before.auth_user_id]);
     }
-  }
 
-  await admin.from('audit_logs').insert({
-    actor: session.profileId,
-    action: 'PARTICIPANT_ACCOUNT_UPDATED',
-    entity: 'profiles',
-    entity_id: participantId,
-    metadata: {
-      participant_number_before: before.participant_number,
-      participant_number_after: participantNumber,
-      account_status: accountStatus
+    await client.query(
+      `INSERT INTO public.audit_logs (actor, action, entity, entity_id, metadata)
+       VALUES ($1, 'PARTICIPANT_ACCOUNT_UPDATED', 'profiles', $2, $3::jsonb)`,
+      [session.profileId, participantId, JSON.stringify({
+        participant_number_before: before.participant_number,
+        participant_number_after: participantNumber,
+        account_status: accountStatus
+      })]
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    if (error && typeof error === 'object' && 'code' in error && (error as {code?:string}).code === '23505') {
+      throw new Error('That participant ID is already assigned to another account.');
     }
-  });
+    throw error;
+  } finally {
+    client.release();
+  }
 
   redirect('/admin/participants/' + participantId + '?updated=1');
 }
