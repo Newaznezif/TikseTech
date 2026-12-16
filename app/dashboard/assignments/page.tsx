@@ -10,28 +10,27 @@ export const metadata = { title: 'My assignments | TIKSE TECH' };
 export default async function MyAssignmentsPage() {
     const session = await getSessionUser();
     if (!session) redirect('/login');
-    const [challengeResult, submissionResult] = await Promise.all([
-        getAletCloudPool().query('SELECT * FROM public.challenge_documents WHERE is_published = true ORDER BY created_at DESC'),
-        getAletCloudPool().query('SELECT * FROM public.assignment_submissions WHERE applicant_id = $1 ORDER BY submitted_at DESC', [session.profileId])
-    ]);
-    const challenges = await Promise.all(challengeResult.rows.map(async c => {
-        try { return { ...c, downloadUrl: await getPrivateObjectUrl(c.file_path, 300) }; }
-        catch { return { ...c, downloadUrl: '' }; }
-    }));
-    const submissions = await Promise.all(submissionResult.rows.map(async s => {
-        try { return { ...s, downloadUrl: await getPrivateObjectUrl(s.file_path, 300) }; }
-        catch { return { ...s, downloadUrl: '' }; }
-    }));
-    return <main className="container-shell py-12"><h1 className="text-3xl font-black text-slate-950">Challenges & submissions</h1><SectionLoadState title="Assignment data is unavailable" message="Your assignment workspace is available, but challenge or submission records could not be retrieved. Your existing submissions have not been changed. Reload this section or contact support." href="/dashboard/assignments" linkLabel="Reload assignments" /></main>;
+
+    let challenges: any[] = [];
+    let submissions: any[] = [];
+    try {
+        const [challengeResult, submissionResult] = await Promise.all([
+            getAletCloudPool().query('SELECT * FROM public.challenge_documents WHERE is_published = true ORDER BY created_at DESC'),
+            getAletCloudPool().query('SELECT * FROM public.assignment_submissions WHERE applicant_id = $1 ORDER BY submitted_at DESC', [session.profileId])
+        ]);
+        challenges = await Promise.all(challengeResult.rows.map(async item => {
+            try { return { ...item, downloadUrl: await getPrivateObjectUrl(item.file_path, 300) }; }
+            catch { return { ...item, downloadUrl: '' }; }
+        }));
+        submissions = await Promise.all(submissionResult.rows.map(async item => {
+            try { return { ...item, downloadUrl: await getPrivateObjectUrl(item.file_path, 300) }; }
+            catch { return { ...item, downloadUrl: '' }; }
+        }));
+    } catch (error) {
+        console.error('[participant-assignments] PostgreSQL query failed:', error);
+        return <main className="container-shell py-12"><h1 className="text-3xl font-black text-slate-950">Challenges & submissions</h1><SectionLoadState title="Assignment data is unavailable" message="Your assignment workspace is available, but challenge or submission records could not be retrieved. Your existing submissions have not been changed. Reload this section or contact support." href="/dashboard/assignments" linkLabel="Reload assignments" /></main>;
     }
-    const challenges = await Promise.all((challengeResult.data || []).map(async c=>{
-        const signed = await supabase.storage.from('challenge-pdfs').createSignedUrl(c.file_path, 300);
-        return {...c, downloadUrl:signed.data?.signedUrl || ''};
-    }));
-    const submissions = await Promise.all((submissionResult.data || []).map(async s=>{
-        const signed = await supabase.storage.from('assignment-submissions').createSignedUrl(s.file_path, 300);
-        return {...s, downloadUrl:signed.data?.signedUrl || ''};
-    }));
+
     return <main className="container-shell py-12">
         <div className="mb-9"><p className="text-xs font-bold uppercase tracking-[0.22em] text-blue-700">Participant workspace</p><h1 className="mt-2 text-4xl font-black text-slate-950">Challenges & submissions</h1><p className="mt-2 max-w-2xl text-slate-600">Download your assigned challenge, submit your work, and follow the review status and feedback.</p></div>
         <section><h2 className="mb-4 text-xl font-bold text-slate-950">Available challenges</h2><div className="grid gap-5 lg:grid-cols-2">{challenges.length?challenges.map(c=><article key={c.id} className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
