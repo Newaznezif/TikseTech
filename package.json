@@ -8,7 +8,8 @@
         "start": "next start",
         "lint": "next lint",
         "test": "vitest run",
-        "migrate:supabase:db": "node scripts/migrate-supabase-to-aletcloud.mjs"
+        "migrate:supabase:db": "node scripts/migrate-supabase-to-aletcloud.mjs",
+        "migrate:supabase:storage": "node scripts/migrate-supabase-storage-to-aletcloud.mjs"
     },
     "dependencies": {
         "@aws-sdk/client-s3": "3.1191.0",
