@@ -188,9 +188,9 @@ export async function startOAuth(formData: FormData) {
         const result = await betterAuthServer.api.signInSocial({
             body: {
                 provider: providerName,
-                callbackURL: '/dashboard',
+                callbackURL: '/auth/complete',
                 errorCallbackURL: '/' + source + '?error=oauth-failed',
-                newUserCallbackURL: '/dashboard'
+                newUserCallbackURL: '/auth/complete'
             },
             headers: await headers()
         });
