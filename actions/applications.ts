@@ -3,7 +3,7 @@
 import { redirect } from 'next/navigation';
 
 import { getSessionUser } from '@/lib/session';
-import { createApplication, getUserById } from '@/lib/store';
+import { createApplication, getUserById, getProgramBySlug } from '@/lib/store';
 import { applicationSchema } from '@/lib/validation';
 
 export async function submitApplication(formData: FormData) {
@@ -39,6 +39,18 @@ export async function submitApplication(formData: FormData) {
 
     const trustedProfile = await getUserById(session.profileId);
     if (!trustedProfile) redirect('/dashboard');
+
+    // The program ID and applicant identity are always revalidated server-side.
+    const trustedProgram = await getProgramBySlug(programSlug);
+    if (!trustedProgram || trustedProgram.id !== programId || trustedProgram.status !== 'OPEN') {
+        redirect(`/programs/${encodeURIComponent(programSlug)}/apply?error=closed`);
+    }
+    if (new Date(trustedProgram.applicationDeadline + 'T23:59:59Z').getTime() < Date.now()) {
+        redirect(`/programs/${encodeURIComponent(programSlug)}/apply?error=closed`);
+    }
+    if (trustedProgram.currentParticipants >= trustedProgram.availableSeats) {
+        redirect(`/programs/${encodeURIComponent(programSlug)}/apply?error=full`);
+    }
 
     try {
         await createApplication({
