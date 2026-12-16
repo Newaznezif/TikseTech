@@ -116,5 +116,5 @@ jobs:
           node --check scripts/migrate-supabase-storage-to-aletcloud.mjs
       - run: npm ci --no-audit --no-fund
       - run: npm test
-      - run: npm run test:postgres
+      - run: PG_INTEGRATION=true npm run test:postgres
       - run: npm run build
