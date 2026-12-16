@@ -1,7 +1,8 @@
 import { redirect } from 'next/navigation';
 import { createChallengeDocument } from '@/actions/assignments';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
-import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
+import { getPrivateObjectUrl } from '@/lib/object-storage';
 import { SectionLoadState } from '@/components/section-load-state';
 
 export const metadata = { title: 'Challenge library | TIKSE TECH' };
@@ -24,27 +25,14 @@ export default async function AdminChallengesPage({
     const session = await getSessionUser();
     if (!session) redirect('/login');
     if (!hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) redirect('/dashboard');
-    const admin = await createSupabaseServerClient();
-    const [programsResult, result] = await Promise.all([
-        admin.from('programs').select('id, title').order('created_at', { ascending: false }),
-        admin.from('challenge_documents').select('*').order('created_at', { ascending: false })
+    const [programsResult, challengesResult] = await Promise.all([
+        getAletCloudPool().query('SELECT id, title FROM public.programs ORDER BY created_at DESC'),
+        getAletCloudPool().query('SELECT * FROM public.challenge_documents ORDER BY created_at DESC')
     ]);
-    if (programsResult.error || result.error) {
-        console.error('[admin-challenges] Data query failed:', programsResult.error || result.error);
-        return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Challenge library</h1><SectionLoadState title="Challenge data is unavailable" message="The challenge library page is available, but its program or challenge records could not be retrieved. Check administrator database permissions and reload this section." href="/admin/challenges" linkLabel="Reload challenge library" /></main>;
-    }
-    const programs = programsResult.data || [];
-    const challenges = await Promise.all((result.data || []).map(async (item) => {
-        try {
-            const signed = await admin.storage.from('challenge-pdfs').createSignedUrl(item.file_path, 300);
-            if (signed.error) {
-                console.error('[admin-challenges] Signed URL failed:', item.id, signed.error.message);
-            }
-            return { ...item, downloadUrl: signed.data?.signedUrl || '' };
-        } catch (error) {
-            console.error('[admin-challenges] Signed URL request threw:', item.id, error);
-            return { ...item, downloadUrl: '' };
-        }
+    const programs = programsResult.rows;
+    const challenges = await Promise.all(challengesResult.rows.map(async item => {
+        try { return { ...item, downloadUrl: await getPrivateObjectUrl(item.file_path, 300) }; }
+        catch { return { ...item, downloadUrl: '' }; }
     }));
 
     return <main className="container-shell py-12">
