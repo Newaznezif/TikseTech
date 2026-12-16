@@ -22,8 +22,7 @@ export const betterAuthServer = betterAuth({
     },
     emailAndPassword: {
         enabled: true,
-        // Registration stays disabled until a verified transactional email
-        // provider is configured for verification and recovery messages.
+        // Email registration is enabled only when verified transactional delivery is configured.
         disableSignUp: !emailDeliveryConfigured,
         requireEmailVerification: true,
         revokeSessionsOnPasswordReset: true,
