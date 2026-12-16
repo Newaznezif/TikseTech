@@ -69,7 +69,7 @@ export async function requestAdminEmailChange(formData: FormData) {
   } catch {
     redirect(accountPath + '?error=email-change-failed');
   }
-  redirect(accountPath + '?email-pending=1');
+  redirect(accountPath + '?error=email-pending');
 }
 
 export async function changeAdminPassword(formData: FormData) {
