@@ -44,6 +44,18 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/aletcloud/001_application_schema.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/aletcloud/001_application_schema.sql
 
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/aletcloud/002_better_auth_schema.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/aletcloud/002_better_auth_schema.sql
+
+          auth_table_count="$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name IN ('user', 'session', 'account', 'verification')")"
+          test "$auth_table_count" = "4"
+
+          auth_user_id_type="$(psql "$DATABASE_URL" -Atc "SELECT data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'user' AND column_name = 'id'")"
+          test "$auth_user_id_type" = "text"
+
+          auth_password_column="$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'account' AND column_name = 'password'")"
+          test "$auth_password_column" = "1"
+
           table_count="$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")"
           test "$table_count" = "15"
 
