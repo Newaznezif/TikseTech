@@ -2,7 +2,7 @@ import { appUrl } from '@/lib/env';
 
 type StatusEmailInput = { to: string; name: string; subject: string; programTitle: string; status: string; feedback?: string; kind?: 'application' | 'assignment'; score?: number | null };
 
-function escapeHtml(value: string) {
+export function escapeHtml(value: string) {
     return value.replace(/[&<>\"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', "'": '&#39;' }[character] || character));
 }
 
