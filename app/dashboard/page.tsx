@@ -2,8 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Award, BookOpenCheck, ClipboardList, Compass, Sparkles } from "lucide-react";
 import { getSessionUser } from "@/lib/session";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { isSupabaseConfigured, shouldUseLocalStore } from "@/lib/supabase";
+import { getAletCloudPool } from "@/lib/aletcloud-db";
 import { SectionLoadState } from "@/components/section-load-state";
 
 export const metadata = { title: "Participant dashboard | TIKSE TECH" };
@@ -26,27 +25,47 @@ export default async function DashboardPage() {
     let announcements: any[] = [];
     let participantNumber = "";
 
-    if (isSupabaseConfigured() && !shouldUseLocalStore()) {
-        const supabase = await createSupabaseServerClient();
-        const [a, e, c, s, p, n] = await Promise.all([
-            supabase.from("applications").select("id,status,submitted_at,programs(title,slug)").eq("applicant_id", session.profileId).order("submitted_at", { ascending: false }),
-            supabase.from("enrollments").select("id,status,joined_at,programs(title,slug)").eq("participant_id", session.profileId).order("joined_at", { ascending: false }),
-            supabase.from("certificates").select("id,certificate_title,verification_code,issued_at,status").eq("participant_id", session.profileId).eq("status", "ACTIVE").order("issued_at", { ascending: false }),
-            supabase.from("assignment_submissions").select("id,status,score,max_score,submitted_at").eq("applicant_id", session.profileId).order("submitted_at", { ascending: false }),
-            supabase.from("profiles").select("participant_number").eq("id", session.profileId).maybeSingle(),
-            supabase.from("announcements").select("id,title,message,created_at").order("created_at", { ascending: false }).limit(4)
-        ]);
-        if (a.error || e.error || c.error || s.error || p.error || n.error) {
-            console.error("[participant-dashboard] Data query failed:", a.error || e.error || c.error || s.error || p.error || n.error);
+    if (process.env.DATABASE_URL) {
+        try {
+            const pool = getAletCloudPool();
+            const [a,e,c,s,p,n] = await Promise.all([
+                pool.query(
+                    `SELECT a.id,a.status,a.submitted_at,
+                            jsonb_build_array(jsonb_build_object('title',pr.title,'slug',pr.slug)) AS programs
+                     FROM public.applications a LEFT JOIN public.programs pr ON pr.id = a.program_id
+                     WHERE a.applicant_id = $1 ORDER BY a.submitted_at DESC`,
+                    [session.profileId]
+                ),
+                pool.query(
+                    `SELECT e.id,e.status,e.joined_at,
+                            jsonb_build_array(jsonb_build_object('title',pr.title,'slug',pr.slug)) AS programs
+                     FROM public.enrollments e LEFT JOIN public.programs pr ON pr.id = e.program_id
+                     WHERE e.participant_id = $1 ORDER BY e.joined_at DESC`,
+                    [session.profileId]
+                ),
+                pool.query(
+                    `SELECT id,certificate_title,verification_code,issued_at,status
+                     FROM public.certificates WHERE participant_id = $1 AND status = 'ACTIVE' ORDER BY issued_at DESC`,
+                    [session.profileId]
+                ),
+                pool.query(
+                    `SELECT id,status,score,max_score,submitted_at
+                     FROM public.assignment_submissions WHERE applicant_id = $1 ORDER BY submitted_at DESC`,
+                    [session.profileId]
+                ),
+                pool.query('SELECT participant_number FROM public.profiles WHERE id = $1 LIMIT 1', [session.profileId]),
+                pool.query('SELECT id,title,message,created_at FROM public.announcements ORDER BY created_at DESC LIMIT 4')
+            ]);
+            applications = a.rows;
+            enrollments = e.rows;
+            certificates = c.rows;
+            submissions = s.rows;
+            participantNumber = p.rows[0]?.participant_number || "";
+            announcements = n.rows;
+        } catch (error) {
+            console.error("[participant-dashboard] PostgreSQL query failed:", error);
             return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Participant dashboard</h1><SectionLoadState title="Your dashboard data is unavailable" message="Your participant workspace is available, but some account records could not be retrieved. Your saved information has not been changed. Reload this section or contact support if the issue continues." href="/dashboard" linkLabel="Reload dashboard" /></main>;
         }
-        applications = a.data || [];
-        enrollments = e.data || [];
-        certificates = c.data || [];
-        submissions = s.data || [];
-        participantNumber = p.data?.participant_number || "";
-        announcements = n.data || [];
-    }
 
     const activeEnrollments = enrollments.filter(item => ["ENROLLED", "ACTIVE"].includes(item.status)).length;
     const acceptedApplications = applications.filter(item => item.status === "ACCEPTED").length;
