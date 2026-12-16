@@ -26,6 +26,8 @@ jobs:
     env:
       NEXT_PUBLIC_APP_URL: http://localhost:3000
       SESSION_SECRET: ci-only-session-secret-not-for-production
+      BETTER_AUTH_SECRET: ci-only-better-auth-secret-not-for-production-32chars
+      BETTER_AUTH_URL: http://localhost:3000
       USE_LOCAL_STORE: 'true'
       DATABASE_URL: postgresql://tiksetech_ci:ci-only-password@localhost:5432/tiksetech_test
     steps:
