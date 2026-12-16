@@ -17,7 +17,7 @@ const navigation = [
 ];
 
 export default async function AdminWorkspaceLayout({ children }: { children: React.ReactNode }) {
-    // Resolve the verified Supabase identity once for this layout. A missing
+    // Resolve the verified Better Auth identity once for this layout. A missing
     // or non-admin session must never render the protected workspace.
     const session = await getSessionUser();
 
