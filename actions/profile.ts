@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getSessionUser } from '@/lib/session';
-import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
 
 const skillOptions = [
     'Programming', 'Web Development', 'Mobile Development', 'Cybersecurity',
@@ -50,23 +50,17 @@ export async function updateOwnProfile(formData: FormData) {
         redirect('/profile?error=url');
     }
 
-    const supabase = await createSupabaseServerClient();
-    const { data, error } = await supabase.from('profiles').update({
-        full_name: fullName,
-        country: country || null,
-        timezone: timezone || null,
-        short_bio: shortBio || null,
-        education: education || null,
-        experience: experience || null,
-        skills,
-        github,
-        linkedin,
-        portfolio,
-        website,
-        updated_at: new Date().toISOString()
-    }).eq('id', session.profileId).select('id').maybeSingle();
-
-    if (error || !data) redirect('/profile?error=save');
+    const result = await getAletCloudPool().query(
+        `UPDATE public.profiles SET
+            full_name = $1, country = $2, timezone = $3, short_bio = $4,
+            education = $5, experience = $6, skills = $7::jsonb,
+            github = $8, linkedin = $9, portfolio = $10, website = $11,
+            updated_at = now()
+         WHERE id = $12 RETURNING id`,
+        [fullName, country || null, timezone || null, shortBio || null, education || null,
+            experience || null, JSON.stringify(skills), github, linkedin, portfolio, website, session.profileId]
+    );
+    if (result.rowCount !== 1) redirect('/profile?error=save');
     revalidatePath('/profile');
     revalidatePath('/dashboard');
     redirect('/profile?saved=1');
