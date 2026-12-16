@@ -1,24 +1,28 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getSessionUser } from '@/lib/session';
-import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
 import { CertificateShareActions } from '@/components/certificates/certificate-share-actions';
 import { SectionLoadState } from '@/components/section-load-state';
 import { appUrl } from '@/lib/env';
-import { getSupabaseAdminClient } from '@/lib/supabase';
+
 
 export const metadata = { title: 'My Certificates | TIKSE TECH' };
 
 export default async function MyCertificatesPage() {
     const session = await getSessionUser();
     if (!session) redirect('/login?next=/dashboard/certificates');
-    const supabase = await createSupabaseServerClient();
-    const { data: certificates, error } = await supabase.from('certificates')
-        .select('id,program_id,certificate_number,verification_code,certificate_title,issued_at,status,programs(title)')
-        .eq('participant_id', session.profileId)
-        .order('issued_at', { ascending: false });
-    if (error) return <main className="container-shell py-10"><h1 className="text-3xl font-black">My Certificates</h1><SectionLoadState title="Your certificates are unavailable" message="Your personal certificate records could not be loaded. Refresh this page or contact support." href="/dashboard/certificates" linkLabel="Reload certificates"/></main>;
-    const rows = certificates || [];
+    const { rows: certificates } = await getAletCloudPool().query(
+    `SELECT c.*, pr.title AS program_title, pr.category AS program_category,
+            COALESCE(ct.issuer_name, 'TIKSE TECH') AS issuer_name
+     FROM public.certificates c
+     LEFT JOIN public.programs pr ON pr.id = c.program_id
+     LEFT JOIN public.certificate_templates ct ON ct.program_id = c.program_id
+     WHERE c.participant_id = $1
+     ORDER BY c.issued_at DESC`,
+    [session.profileId]
+  );
+  const rows = certificates || [];
     const programIds = [...new Set(rows.map(item => item.program_id))];
     const admin = getSupabaseAdminClient();
     const { data: templates } = admin && programIds.length
@@ -31,7 +35,7 @@ export default async function MyCertificatesPage() {
             <div className="mt-7 grid gap-4 md:grid-cols-2">
                 {rows.map(certificate => {
                     const program = Array.isArray(certificate.programs) ? certificate.programs[0] : certificate.programs;
-                    const issuer = issuerByProgram.get(certificate.program_id) || 'TIKSE TECH';
+                    const issuer = certificate.issuer_name || 'TIKSE TECH';
                     const verificationUrl = appUrl + '/certificates/verify/' + certificate.verification_code;
                     const active = certificate.status === 'ACTIVE';
                     return <article key={certificate.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
