@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { Archive, BookOpen, Plus, Save } from 'lucide-react';
 import { createProgram, updateProgram } from '@/actions/programs';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
-import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
 import { SectionLoadState } from '@/components/section-load-state';
 import { ProgramChoiceField } from './program-choice-field';
 
@@ -47,16 +47,19 @@ export default async function AdminProgramsPage({ searchParams }: { searchParams
     if (!session) redirect('/admin/login');
     if (!hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) redirect('/dashboard');
 
-    const supabase = await createSupabaseServerClient();
-    const { data, error } = await supabase.from('programs')
-        .select('id, slug, title, category, short_description, description, duration, difficulty, start_date, end_date, application_deadline, available_seats, current_participants, status, community_url, created_at')
-        .order('created_at', { ascending: false });
-    if (error) {
-        console.error('[admin-programs] Program query failed:', error);
-        return <main className="container-shell py-10 sm:py-12"><h1 className="text-3xl font-black tracking-tight text-slate-950">Program management</h1><SectionLoadState title="Program records are unavailable" message="The program management page is available, but current program records could not be retrieved. No program data has been changed. Reload this section or contact support." href="/admin/programs" linkLabel="Reload program management" /></main>;
+    let programs: any[] = [];
+    try {
+        const { rows } = await getAletCloudPool().query(
+            `SELECT id,slug,title,category,short_description,description,duration,difficulty,
+                    start_date,end_date,application_deadline,available_seats,current_participants,
+                    status,community_url,created_at
+             FROM public.programs ORDER BY created_at DESC`
+        );
+        programs = rows;
+    } catch (error) {
+        console.error('[admin-programs] PostgreSQL query failed:', error);
+        return <main className="container-shell py-10 sm:py-12"><h1 className="text-3xl font-black tracking-tight text-slate-950">Program management</h1><SectionLoadState title="Program records are unavailable" message="The program management page is available, but current PostgreSQL records could not be retrieved. No program data has been changed. Reload this section or contact support." href="/admin/programs" linkLabel="Reload program management" /></main>;
     }
-
-    const programs = data || [];
 
     return (
         <main className="container-shell py-10 sm:py-12">
