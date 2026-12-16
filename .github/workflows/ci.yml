@@ -107,6 +107,19 @@ jobs:
           END $$;
           ROLLBACK;
           SQL
+      - name: Install pinned S3-compatible storage dependencies on migration branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/migration/aletcloud-postgres-auth'
+        run: |
+          npm install --save-exact --no-audit --no-fund @aws-sdk/client-s3@3.1191.0 @aws-sdk/s3-request-presigner@3.1191.0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          if git diff --cached --quiet; then
+            echo "Pinned S3 dependencies are already committed."
+          else
+            git commit -m "build: add pinned S3 storage dependencies"
+            git push origin HEAD:migration/aletcloud-postgres-auth
+          fi
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
