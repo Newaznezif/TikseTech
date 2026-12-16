@@ -1,12 +1,11 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
-import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
+import { createAssetObjectKey, deletePrivateObject, uploadPrivateObject } from '@/lib/object-storage';
 import { createCertificateForProgram, markParticipantCompleted, revokeCertificate } from '@/lib/store';
-import { getSupabaseAdminClient, isSupabaseConfigured, shouldUseLocalStore } from '@/lib/supabase';
 import { sendCertificateEmail } from '@/lib/email';
 
 const certificatePath = '/admin/certificates';
@@ -36,17 +35,16 @@ export async function saveCertificateTemplateAction(formData: FormData) {
     if (!/^#[0-9a-fA-F]{6}$/.test(primaryColor) || !/^#[0-9a-fA-F]{6}$/.test(accentColor)) redirectWithError('colors');
     if (!['classic', 'minimal', 'ornate', 'modern', 'academic'].includes(frameStyle)) redirectWithError('frame');
 
-    const supabase = await createSupabaseServerClient();
-    const { data: program, error: programError } = await supabase.from('programs').select('id').eq('id', programId).maybeSingle();
-    if (programError || !program) redirectWithError('program');
+    const pool = getAletCloudPool();
+    const program = await pool.query('SELECT id FROM public.programs WHERE id = $1 LIMIT 1', [programId]);
+    if (!program.rows[0]) redirectWithError('program');
 
-    const { data: existing, error: existingError } = await supabase.from('certificate_templates')
-        .select('signature_image_path,stamp_image_path,tikse_logo_path,partner_logo_paths').eq('program_id', programId).maybeSingle();
-    if (existingError) {
-        console.error('[admin-certificates] Could not load existing template:', existingError);
-        redirectWithError('load');
-    }
-
+    const existingResult = await pool.query(
+        `SELECT signature_image_path, stamp_image_path, tikse_logo_path, partner_logo_paths
+         FROM public.certificate_templates WHERE program_id = $1 LIMIT 1`,
+        [programId]
+    );
+    const existing = existingResult.rows[0];
     const uploadedPaths: string[] = [];
     const uploadAsset = async (value: FormDataEntryValue | null, kind: 'signature' | 'stamp' | 'logo' | 'partner', previousPath: string | null = null) => {
         if (!(value instanceof File) || value.size === 0) return previousPath;
@@ -54,16 +52,10 @@ export async function saveCertificateTemplateAction(formData: FormData) {
             throw new Error('invalid-asset');
         }
         const extension = value.type === 'image/png' ? 'png' : value.type === 'image/webp' ? 'webp' : 'jpg';
-        const path = programId + '/' + kind + '-' + randomUUID() + '.' + extension;
-        const { error } = await supabase.storage.from('certificate-assets').upload(path, value, {
-            contentType: value.type, upsert: false, cacheControl: '3600'
-        });
-        if (error) {
-            console.error('[admin-certificates] Asset upload failed:', { kind, code: error.name, message: error.message });
-            throw new Error('asset-upload');
-        }
-        uploadedPaths.push(path);
-        return path;
+        const key = createAssetObjectKey(programId, kind, extension);
+        await uploadPrivateObject(key, Buffer.from(await value.arrayBuffer()), value.type);
+        uploadedPaths.push(key);
+        return key;
     };
 
     let signatureImagePath = existing?.signature_image_path || null;
@@ -77,41 +69,36 @@ export async function saveCertificateTemplateAction(formData: FormData) {
         const partnerFiles = formData.getAll('partnerLogoImages').filter((file): file is File => file instanceof File && file.size > 0);
         if (partnerFiles.length > 6) throw new Error('invalid-asset');
         if (partnerFiles.length) {
-            const newlyUploadedPartners = await Promise.all(partnerFiles.map(file => uploadAsset(file, 'partner')));
-            partnerLogoPaths = [...partnerLogoPaths, ...newlyUploadedPartners.filter((path): path is string => Boolean(path))].slice(-6);
+            const newPartners = await Promise.all(partnerFiles.map(file => uploadAsset(file, 'partner')));
+            partnerLogoPaths = [...partnerLogoPaths, ...newPartners.filter((key): key is string => Boolean(key))].slice(-6);
         }
 
-        const { error } = await supabase.from('certificate_templates').upsert({
-            program_id: programId,
-            template_name: templateName,
-            certificate_title: certificateTitle,
-            subtitle,
-            issuer_name: issuerName,
-            signer_name: signerName,
-            signer_title: signerTitle,
-            signature_text: signatureText,
-            signature_image_path: signatureImagePath,
-            stamp_image_path: stampImagePath,
-            tikse_logo_path: tikseLogoPath,
-            partner_logo_paths: partnerLogoPaths,
-            frame_style: frameStyle,
-            primary_color: primaryColor,
-            accent_color: accentColor,
-            show_on_homepage: showOnHomepage,
-            created_by: session.profileId,
-            updated_at: new Date().toISOString()
-        }, { onConflict: 'program_id' });
-
-        if (error) {
-            console.error('[admin-certificates] Template save failed:', { code: error.code, message: error.message, details: error.details });
-            throw new Error('save');
-        }
+        await pool.query(
+            `INSERT INTO public.certificate_templates
+             (program_id, template_name, certificate_title, subtitle, issuer_name, signer_name, signer_title,
+              signature_text, signature_image_path, stamp_image_path, tikse_logo_path, partner_logo_paths,
+              frame_style, primary_color, accent_color, show_on_homepage, created_by, updated_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16,$17,now())
+             ON CONFLICT (program_id) DO UPDATE SET
+              template_name = EXCLUDED.template_name, certificate_title = EXCLUDED.certificate_title,
+              subtitle = EXCLUDED.subtitle, issuer_name = EXCLUDED.issuer_name, signer_name = EXCLUDED.signer_name,
+              signer_title = EXCLUDED.signer_title, signature_text = EXCLUDED.signature_text,
+              signature_image_path = EXCLUDED.signature_image_path, stamp_image_path = EXCLUDED.stamp_image_path,
+              tikse_logo_path = EXCLUDED.tikse_logo_path, partner_logo_paths = EXCLUDED.partner_logo_paths,
+              frame_style = EXCLUDED.frame_style, primary_color = EXCLUDED.primary_color,
+              accent_color = EXCLUDED.accent_color, show_on_homepage = EXCLUDED.show_on_homepage,
+              updated_at = now()`,
+            [programId, templateName, certificateTitle, subtitle, issuerName, signerName, signerTitle,
+                signatureText, signatureImagePath, stampImagePath, tikseLogoPath, JSON.stringify(partnerLogoPaths),
+                frameStyle, primaryColor, accentColor, showOnHomepage, session.profileId]
+        );
     } catch (error) {
-        if (uploadedPaths.length) {
-            const { error: cleanupError } = await supabase.storage.from('certificate-assets').remove(uploadedPaths);
-            if (cleanupError) console.error('[admin-certificates] Temporary asset cleanup failed:', cleanupError);
-        }
-        const code = error instanceof Error && ['invalid-asset', 'asset-upload', 'save'].includes(error.message) ? error.message : 'save';
+        await Promise.all(uploadedPaths.map(async key => {
+            try { await deletePrivateObject(key); } catch (cleanupError) {
+                console.error('[admin-certificates] Temporary asset cleanup failed:', cleanupError);
+            }
+        }));
+        const code = error instanceof Error && ['invalid-asset'].includes(error.message) ? error.message : 'asset-upload';
         redirectWithError(code);
     }
 
@@ -120,55 +107,56 @@ export async function saveCertificateTemplateAction(formData: FormData) {
     redirect(certificatePath + '?template=saved');
 }
 
+async function getCertificateEligibility(programId: string, participantId: string) {
+    const [enrollment, accepted, existing] = await Promise.all([
+        getAletCloudPool().query('SELECT id,status FROM public.enrollments WHERE program_id = $1 AND participant_id = $2 LIMIT 1', [programId, participantId]),
+        getAletCloudPool().query(
+            `SELECT id, score FROM public.assignment_submissions
+             WHERE program_id = $1 AND applicant_id = $2 AND status = 'ACCEPTED'`,
+            [programId, participantId]
+        ),
+        getAletCloudPool().query(
+            'SELECT id, verification_code, certificate_number, status FROM public.certificates WHERE program_id = $1 AND participant_id = $2 LIMIT 1',
+            [programId, participantId]
+        )
+    ]);
+    return { enrollment: enrollment.rows[0], accepted: accepted.rows, existing: existing.rows[0] };
+}
+
 export async function issueCertificateToParticipantAction(programId: string, participantId: string) {
     const session = await getSessionUser();
-    if (!session || !hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) {
-        throw new Error('Admin access is required to issue certificates.');
-    }
+    if (!session || !hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) throw new Error('Admin access is required to issue certificates.');
     if (!/^[0-9a-f-]{36}$/i.test(programId) || !/^[0-9a-f-]{36}$/i.test(participantId)) {
         throw new Error('Invalid program or participant selection.');
     }
-    const admin = getSupabaseAdminClient();
-    if (!admin) throw new Error('Certificate issuance is unavailable because the database admin connection is not configured.');
 
-    const [enrollmentResult, acceptedResult, existingResult] = await Promise.all([
-        admin.from('enrollments').select('id,status').eq('program_id', programId).eq('participant_id', participantId).maybeSingle(),
-        admin.from('assignment_submissions').select('id,score').eq('program_id', programId).eq('applicant_id', participantId).eq('status', 'ACCEPTED'),
-        admin.from('certificates').select('id,verification_code,certificate_number,status').eq('program_id', programId).eq('participant_id', participantId).maybeSingle()
-    ]);
-    if (enrollmentResult.error || acceptedResult.error || existingResult.error) {
-        throw new Error('Eligibility or existing certificate records could not be checked.');
-    }
-    if (!enrollmentResult.data || enrollmentResult.data.status === 'DID_NOT_COMPLETE') {
-        return { status: 'skipped' as const, reason: 'No eligible program enrollment was found.' };
-    }
-    if (!acceptedResult.data?.some(item => item.score !== null && Number(item.score) >= 70)) {
+    const { enrollment, accepted, existing } = await getCertificateEligibility(programId, participantId);
+    if (!enrollment || enrollment.status === 'DID_NOT_COMPLETE') return { status: 'skipped' as const, reason: 'No eligible program enrollment was found.' };
+    if (!accepted.some((item: { score: string | number | null }) => item.score !== null && Number(item.score) >= 70)) {
         return { status: 'skipped' as const, reason: 'A passing accepted assignment (70/100 or higher) is required.' };
     }
-    if (existingResult.data) {
-        return { status: 'already_issued' as const, certificateNumber: existingResult.data.certificate_number,
-            verificationCode: existingResult.data.verification_code };
-    }
+    if (existing) return { status: 'already_issued' as const, certificateNumber: existing.certificate_number, verificationCode: existing.verification_code };
 
     const completed = await markParticipantCompleted(programId, participantId);
     if (!completed) throw new Error('The participant enrollment could not be marked complete.');
     const certificate = await createCertificateForProgram(programId, participantId);
     if (!certificate) throw new Error('The certificate could not be created.');
-    const [participant, program] = await Promise.all([
-        admin.from('profiles').select('full_name,email').eq('id', participantId).maybeSingle(),
-        admin.from('programs').select('title').eq('id', programId).maybeSingle()
-    ]);
-    if (participant.data?.email && program.data?.title) {
+
+    const details = await getAletCloudPool().query(
+        `SELECT p.full_name, p.email, pr.title
+         FROM public.profiles p CROSS JOIN public.programs pr
+         WHERE p.id = $1 AND pr.id = $2`,
+        [participantId, programId]
+    );
+    const person = details.rows[0];
+    if (person?.email) {
         try {
             await sendCertificateEmail({
-                to: participant.data.email,
-                name: participant.data.full_name || 'Participant',
-                programTitle: program.data.title,
-                certificateNumber: certificate.certificateNumber,
-                verificationCode: certificate.verificationCode
+                to: person.email, name: person.full_name || 'Participant', programTitle: person.title,
+                certificateNumber: certificate.certificateNumber, verificationCode: certificate.verificationCode
             });
         } catch (emailError) {
-            console.error('[admin-certificates] Optional bulk certificate email failed:', emailError);
+            console.error('[admin-certificates] Certificate issued but email failed:', emailError);
         }
     }
     revalidatePath(certificatePath);
@@ -183,15 +171,11 @@ export async function markCompletedAction(formData: FormData) {
     if (!session || !hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) throw new Error('Admin access is required to mark completion.');
     const programId = String(formData.get('programId') || '');
     const participantId = String(formData.get('participantId') || '');
+    if (!/^[0-9a-f-]{36}$/i.test(programId) || !/^[0-9a-f-]{36}$/i.test(participantId)) throw new Error('Invalid program or participant.');
 
-    if (isSupabaseConfigured() && !shouldUseLocalStore()) {
-        const supabase = await createSupabaseServerClient();
-        const { data: accepted, error } = await supabase.from('assignment_submissions').select('id, score')
-            .eq('program_id', programId).eq('applicant_id', participantId).eq('status', 'ACCEPTED');
-        if (error) throw new Error('Assignment completion could not be verified.');
-        if (!accepted?.some(item => item.score !== null && Number(item.score) >= 70)) {
-            throw new Error('At least one assignment must be accepted with a score of 70/100 or higher before issuing a certificate.');
-        }
+    const { accepted } = await getCertificateEligibility(programId, participantId);
+    if (!accepted.some((item: { score: string | number | null }) => item.score !== null && Number(item.score) >= 70)) {
+        throw new Error('At least one assignment must be accepted with a score of 70/100 or higher before issuing a certificate.');
     }
 
     const enrollment = await markParticipantCompleted(programId, participantId);
@@ -199,19 +183,18 @@ export async function markCompletedAction(formData: FormData) {
     const certificate = await createCertificateForProgram(programId, participantId);
     if (!certificate) throw new Error('Certificate could not be issued.');
 
-    const supabase = await createSupabaseServerClient();
-    const [participantResult, programResult] = await Promise.all([
-        supabase.from('profiles').select('full_name,email').eq('id', participantId).maybeSingle(),
-        supabase.from('programs').select('title').eq('id', programId).maybeSingle()
-    ]);
+    const details = await getAletCloudPool().query(
+        `SELECT p.full_name, p.email, pr.title
+         FROM public.profiles p CROSS JOIN public.programs pr
+         WHERE p.id = $1 AND pr.id = $2`,
+        [participantId, programId]
+    );
+    const person = details.rows[0];
     let emailSent = false;
-    if (!participantResult.error && participantResult.data?.email && !programResult.error && programResult.data?.title) {
+    if (person?.email) {
         emailSent = await sendCertificateEmail({
-            to: participantResult.data.email,
-            name: participantResult.data.full_name || 'Participant',
-            programTitle: programResult.data.title,
-            certificateNumber: certificate.certificateNumber,
-            verificationCode: certificate.verificationCode
+            to: person.email, name: person.full_name || 'Participant', programTitle: person.title,
+            certificateNumber: certificate.certificateNumber, verificationCode: certificate.verificationCode
         });
     }
     revalidatePath(certificatePath);
@@ -223,6 +206,7 @@ export async function revokeCertificateAction(formData: FormData) {
     if (!session || !hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) throw new Error('Admin access is required to revoke certificates.');
     const certificateId = String(formData.get('certificateId') || '');
     const reason = String(formData.get('reason') || 'Administrative review');
+    if (!/^[0-9a-f-]{36}$/i.test(certificateId)) throw new Error('Invalid certificate.');
     await revokeCertificate(certificateId, reason, session.profileId);
     revalidatePath(certificatePath);
     revalidatePath('/certificates/verify');
