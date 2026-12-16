@@ -142,7 +142,7 @@ export async function changePassword(formData: FormData) {
 /** Password recovery is enabled only when transactional email delivery is configured. */
 export async function requestPasswordReset(formData: FormData) {
     const email = String(formData.get('email') || '').trim().toLowerCase();
-    if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) redirect('/forgot-password?error=invalid-email');
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) redirect('/forgot-password?error=invalid-email');
     if (!hasDatabaseAuth() || !process.env.RESEND_API_KEY || !process.env.EMAIL_FROM || !appUrl) {
         redirect('/forgot-password?error=unavailable');
     }
