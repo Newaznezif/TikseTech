@@ -58,6 +58,9 @@ jobs:
           auth_password_column="$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'account' AND column_name = 'password'")"
           test "$auth_password_column" = "1"
 
+          profile_auth_fk="$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM pg_constraint WHERE conname = 'profiles_auth_user_id_fkey' AND conrelid = 'public.profiles'::regclass")"
+          test "$profile_auth_fk" = "1"
+
           table_count="$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")"
           test "$table_count" = "19"
 
