@@ -28,7 +28,7 @@ export async function registerUser(formData: FormData) {
         }
         try {
             await betterAuthServer.api.signUpEmail({
-                body: { name: parsed.data.fullName, email: parsed.data.email, password: parsed.data.password },
+                body: { name: parsed.data.fullName, email: parsed.data.email, password: parsed.data.password, callbackURL: appUrl + '/login?verified=1' },
                 headers: await headers()
             });
         } catch {
