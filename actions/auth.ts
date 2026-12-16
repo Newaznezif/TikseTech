@@ -139,7 +139,7 @@ export async function changePassword(formData: FormData) {
     redirect('/settings?password-updated=1');
 }
 
-/** Recovery is intentionally unavailable until a verified mail transport is configured. */
+/** Password recovery is enabled only when transactional email delivery is configured. */
 export async function requestPasswordReset(formData: FormData) {
     const email = String(formData.get('email') || '').trim().toLowerCase();
     if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) redirect('/forgot-password?error=invalid-email');
@@ -178,6 +178,7 @@ export async function updateRecoveredPassword(formData: FormData) {
 /** Start an OAuth flow only for a provider configured on the server. */
 export async function startOAuth(formData: FormData) {
     const provider = String(formData.get('provider') || '');
+    const providerName = provider as 'google' | 'github';
     const source = String(formData.get('source') || '') === 'register' ? 'register' : 'login';
     if (!['google', 'github'].includes(provider) || !hasDatabaseAuth() || !appUrl) {
         redirect('/' + source + '?error=oauth-unavailable');
@@ -186,7 +187,7 @@ export async function startOAuth(formData: FormData) {
     try {
         const result = await betterAuthServer.api.signInSocial({
             body: {
-                provider,
+                provider: providerName,
                 callbackURL: '/dashboard',
                 errorCallbackURL: '/' + source + '?error=oauth-failed',
                 newUserCallbackURL: '/dashboard'
