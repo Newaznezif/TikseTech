@@ -59,7 +59,7 @@ jobs:
           test "$auth_password_column" = "1"
 
           table_count="$(psql "$DATABASE_URL" -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")"
-          test "$table_count" = "15"
+          test "$table_count" = "19"
 
           auth_id_type="$(psql "$DATABASE_URL" -Atc "SELECT data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'profiles' AND column_name = 'auth_user_id'")"
           test "$auth_id_type" = "text"
