@@ -3,7 +3,8 @@ import Image from 'next/image';
 import { saveCertificateTemplateAction } from '@/actions/certificates';
 import { CertificateIssuancePanel } from '@/components/admin/certificate-issuance-panel';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
-import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
+import { getPrivateObjectUrl } from '@/lib/object-storage';
 import { SectionLoadState } from '@/components/section-load-state';
 
 export const metadata = { title: 'Certificate studio | TIKSE TECH' };
@@ -20,89 +21,75 @@ export default async function AdminCertificatesPage({ searchParams }: { searchPa
   const session = await getSessionUser();
   if (!session) redirect('/admin/login');
   if (!hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) redirect('/dashboard');
-  const admin = await createSupabaseServerClient();
+  let programs: any[] = [];
+  let templates = new Map<string, Template>();
+  let assetPreviews = new Map<string, { signatureUrl: string | null; stampUrl: string | null; tikseLogoUrl: string | null; partnerLogoUrls: string[] }>();
+  let rows: any[] = [];
+  const templateSchemaMissing = false;
 
-  const [programsResult, templatesResult, enrollmentsResult, acceptedResult, certificatesResult] = await Promise.all([
-    admin.from('programs').select('id,title,category,duration').order('created_at', { ascending: false }),
-    admin.from('certificate_templates').select('*'),
-    admin.from('enrollments').select('*').order('joined_at', { ascending: false }),
-    admin.from('assignment_submissions').select('applicant_id,program_id,score').eq('status', 'ACCEPTED').gte('score', 70),
-    admin.from('certificates').select('id,participant_id,program_id,certificate_number,verification_code,certificate_title,issued_at,status')
-  ]);
-  if (programsResult.error || enrollmentsResult.error || acceptedResult.error || certificatesResult.error) {
-    console.error('[admin-certificates] Certificate data query failed:', programsResult.error || enrollmentsResult.error || acceptedResult.error || certificatesResult.error);
-    return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Certificate studio</h1><SectionLoadState title="Certificate records are unavailable" message="The certificate studio is available, but its program, enrollment, or credential records could not be retrieved. Check administrator database permissions and reload this section." href="/admin/certificates" linkLabel="Reload certificate studio" /></main>;
-  }
-  const templateSchemaMissing = templatesResult.error?.code === '42P01';
-  if (templatesResult.error && !templateSchemaMissing) {
-    console.error('[admin-certificates] Certificate template query failed:', templatesResult.error);
-    return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Certificate studio</h1><SectionLoadState title="Certificate designs are unavailable" message="The certificate studio is available, but its design templates could not be retrieved. Reload this section or contact platform support." href="/admin/certificates" linkLabel="Reload certificate studio" /></main>;
-  }
+  try {
+    const pool = getAletCloudPool();
+    const [programResult, templateResult, enrollmentResult, acceptedResult, certificateResult] = await Promise.all([
+      pool.query('SELECT id,title,category,duration FROM public.programs ORDER BY created_at DESC'),
+      pool.query('SELECT * FROM public.certificate_templates'),
+      pool.query('SELECT * FROM public.enrollments ORDER BY joined_at DESC'),
+      pool.query("SELECT applicant_id,program_id,score FROM public.assignment_submissions WHERE status = 'ACCEPTED' AND score >= 70"),
+      pool.query('SELECT id,participant_id,program_id,certificate_number,verification_code,certificate_title,issued_at,status FROM public.certificates')
+    ]);
 
-  const programs = programsResult.data || [];
-  const templates = new Map(((templatesResult.data || []) as Template[]).map(t => [t.program_id, t]));
-  const assetPreviews = new Map<string, { signatureUrl: string | null; stampUrl: string | null; tikseLogoUrl: string | null; partnerLogoUrls: string[] }>();
-  await Promise.all([...templates.values()].map(async template => {
-    try {
-      const [signature, stamp, tikseLogo, partnerLogos] = await Promise.all([
-        template.signature_image_path ? admin.storage.from('certificate-assets').createSignedUrl(template.signature_image_path, 3600) : Promise.resolve({ data: null, error: null }),
-        template.stamp_image_path ? admin.storage.from('certificate-assets').createSignedUrl(template.stamp_image_path, 3600) : Promise.resolve({ data: null, error: null }),
-        template.tikse_logo_path ? admin.storage.from('certificate-assets').createSignedUrl(template.tikse_logo_path, 3600) : Promise.resolve({ data: null, error: null }),
-        Promise.all((Array.isArray(template.partner_logo_paths) ? template.partner_logo_paths : []).map(path => admin.storage.from('certificate-assets').createSignedUrl(path, 3600)))
-      ]);
-      assetPreviews.set(template.program_id, {
-        signatureUrl: signature.data?.signedUrl || null,
-        stampUrl: stamp.data?.signedUrl || null,
-        tikseLogoUrl: tikseLogo.data?.signedUrl || null,
-        partnerLogoUrls: partnerLogos.map(item => item.data?.signedUrl || '').filter(Boolean)
-      });
-    } catch (error) {
-      console.error('[admin-certificates] Certificate asset preview unavailable:', {
-        programId: template.program_id,
-        message: error instanceof Error ? error.message : 'Unknown storage preview error'
-      });
-      assetPreviews.set(template.program_id, { signatureUrl: null, stampUrl: null, tikseLogoUrl: null, partnerLogoUrls: [] });
-    }
-  }));
-  const enrollments = enrollmentsResult.data || [];
-  const participantIds = [...new Set(enrollments.map(e => e.participant_id))];
-  const programIds = [...new Set(enrollments.map(e => e.program_id))];
-  const [profilesResult, enrolledProgramsResult] = await Promise.all([
-    participantIds.length ? admin.from('profiles').select('id,full_name,email').in('id', participantIds) : Promise.resolve({ data: [], error: null }),
-    programIds.length ? admin.from('programs').select('id,title,category').in('id', programIds) : Promise.resolve({ data: [], error: null })
-  ]);
-  if (profilesResult.error || enrolledProgramsResult.error) {
-    console.error('[admin-certificates] Participant credential query failed:', profilesResult.error || enrolledProgramsResult.error);
-    return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Certificate studio</h1><SectionLoadState title="Participant certificate records are unavailable" message="The certificate studio is available, but participant credential details could not be retrieved. Reload this section or contact platform support." href="/admin/certificates" linkLabel="Reload certificate studio" /></main>;
+    programs = programResult.rows;
+    templates = new Map((templateResult.rows as Template[]).map(t => [t.program_id, t]));
+    assetPreviews = new Map();
+    await Promise.all([...templates.values()].map(async template => {
+      try {
+        const [signatureUrl, stampUrl, tikseLogoUrl, partnerLogoUrls] = await Promise.all([
+          template.signature_image_path ? getPrivateObjectUrl(template.signature_image_path, 3600) : Promise.resolve(null),
+          template.stamp_image_path ? getPrivateObjectUrl(template.stamp_image_path, 3600) : Promise.resolve(null),
+          template.tikse_logo_path ? getPrivateObjectUrl(template.tikse_logo_path, 3600) : Promise.resolve(null),
+          Promise.all((Array.isArray(template.partner_logo_paths) ? template.partner_logo_paths : []).map(key => getPrivateObjectUrl(key, 3600).catch(() => '')))
+        ]);
+        assetPreviews.set(template.program_id, {
+          signatureUrl, stampUrl, tikseLogoUrl, partnerLogoUrls: partnerLogoUrls.filter(Boolean)
+        });
+      } catch (error) {
+        console.error('[admin-certificates] Private asset preview unavailable:', error);
+        assetPreviews.set(template.program_id, { signatureUrl: null, stampUrl: null, tikseLogoUrl: null, partnerLogoUrls: [] });
+      }
+    }));
+
+    const enrollments = enrollmentResult.rows;
+    const participantIds = [...new Set(enrollments.map(e => e.participant_id))];
+    const programIds = [...new Set(enrollments.map(e => e.program_id))];
+    const [profileResult, enrolledProgramResult] = await Promise.all([
+      participantIds.length ? pool.query('SELECT id,full_name,email FROM public.profiles WHERE id = ANY($1::uuid[])', [participantIds]) : Promise.resolve({ rows: [] }),
+      programIds.length ? pool.query('SELECT id,title,category FROM public.programs WHERE id = ANY($1::uuid[])', [programIds]) : Promise.resolve({ rows: [] })
+    ]);
+    const profiles = new Map(profileResult.rows.map(p => [p.id, p]));
+    const enrolledPrograms = new Map(enrolledProgramResult.rows.map(p => [p.id, p]));
+    const accepted = new Set(acceptedResult.rows.map(item => item.applicant_id + '::' + item.program_id));
+    const certs = new Map(certificateResult.rows.map(c => [c.participant_id + '::' + c.program_id, c]));
+    rows = enrollments.map(e => {
+      const profile = profiles.get(e.participant_id);
+      const program = enrolledPrograms.get(e.program_id);
+      const certificate = certs.get(e.participant_id + '::' + e.program_id);
+      return {
+        enrollmentId: e.id, participantId: e.participant_id, programId: e.program_id,
+        participantName: profile?.full_name || 'Participant', email: profile?.email || '',
+        programTitle: program?.title || 'Program',
+        templateTitle: templates.get(e.program_id)?.certificate_title || 'Certificate of Completion',
+        enrollmentStatus: e.status,
+        eligible: accepted.has(e.participant_id + '::' + e.program_id),
+        certificate: certificate ? {
+          id: certificate.id, status: certificate.status,
+          certificateNumber: certificate.certificate_number, certificateTitle: certificate.certificate_title,
+          issuedAt: certificate.issued_at, verificationCode: certificate.verification_code
+        } : null
+      };
+    });
+  } catch (error) {
+    console.error('[admin-certificates] PostgreSQL certificate data query failed:', error);
+    return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Certificate studio</h1><SectionLoadState title="Certificate records are unavailable" message="The certificate studio is available, but its PostgreSQL records or private storage could not be retrieved. Check the database and storage configuration, then reload this section." href="/admin/certificates" linkLabel="Reload certificate studio" /></main>;
   }
-  const profiles = new Map((profilesResult.data || []).map(p => [p.id, p]));
-  const enrolledPrograms = new Map((enrolledProgramsResult.data || []).map(p => [p.id, p]));
-  const accepted = new Set((acceptedResult.data || []).map(a => a.applicant_id + '::' + a.program_id));
-  const certs = new Map((certificatesResult.data || []).map(c => [c.participant_id + '::' + c.program_id, c]));
-  const rows = enrollments.map(e => {
-    const profile = profiles.get(e.participant_id);
-    const program = enrolledPrograms.get(e.program_id);
-    const certificate = certs.get(e.participant_id + '::' + e.program_id);
-    return {
-      enrollmentId: e.id,
-      participantId: e.participant_id,
-      programId: e.program_id,
-      participantName: profile?.full_name || 'Participant',
-      email: profile?.email || '',
-      programTitle: program?.title || 'Program',
-      templateTitle: templates.get(e.program_id)?.certificate_title || 'Certificate of Completion',
-      enrollmentStatus: e.status,
-      eligible: accepted.has(e.participant_id + '::' + e.program_id),
-      certificate: certificate ? {
-        id: certificate.id,
-        status: certificate.status,
-        certificateNumber: certificate.certificate_number,
-        certificateTitle: certificate.certificate_title,
-        issuedAt: certificate.issued_at,
-        verificationCode: certificate.verification_code
-      } : null
-    };
-  });
 
   return (
     <main className="container-shell py-12">
@@ -116,7 +103,6 @@ export default async function AdminCertificatesPage({ searchParams }: { searchPa
       {params.issued === '1' ? <p role="status" className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">Certificate issuance completed. The recipient&apos;s in-app notification is created by the database when the certificate record is inserted.</p> : null}
       {params.revoked === '1' ? <p role="status" className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">Certificate revoked successfully.</p> : null}
       {params.template === 'saved' ? <p role="status" className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">Certificate design saved successfully.</p> : null}
-      {templateSchemaMissing ? <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900"><strong>Database migration required.</strong> Apply <code>supabase/migrations/011_participant_admin_and_certificate_assets.sql</code> in your Supabase SQL editor to activate certificate image storage.</div> : null}
 
       <section>
         <div className="mb-5 flex items-end justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-700">Design system</p><h2 className="mt-1 text-2xl font-black text-slate-950">Course certificate designs</h2></div><span className="text-sm text-slate-500">{programs.length} courses</span></div>
