@@ -1,5 +1,5 @@
 import { publishAnnouncement } from '@/actions/announcements';
-import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
 
 export const metadata = { title: 'Activity & announcements | TIKSE TECH' };
 
@@ -9,14 +9,22 @@ function formatDate(value: string) {
 
 export default async function AdminActivityPage({ searchParams }: { searchParams?: Promise<{ published?: string }> }) {
     const params = searchParams ? await searchParams : {};
-    const supabase = await createSupabaseServerClient();
-    const [announcementsResult, auditResult] = await Promise.all([
-        supabase.from('announcements').select('id,title,message,created_at').order('created_at', { ascending: false }).limit(12),
-        supabase.from('audit_logs').select('id,action,entity,timestamp').order('timestamp', { ascending: false }).limit(30)
-    ]);
-
-    const announcements = announcementsResult.data || [];
-    const auditEvents = auditResult.data || [];
+    let announcements: any[] = [];
+    let auditEvents: any[] = [];
+    let announcementsError = false;
+    let auditError = false;
+    try {
+        const [announcementResult, auditResult] = await Promise.all([
+            getAletCloudPool().query('SELECT id,title,message,created_at FROM public.announcements ORDER BY created_at DESC LIMIT 12'),
+            getAletCloudPool().query('SELECT id,action,entity,timestamp FROM public.audit_logs ORDER BY timestamp DESC LIMIT 30')
+        ]);
+        announcements = announcementResult.rows;
+        auditEvents = auditResult.rows;
+    } catch (error) {
+        console.error('[admin-activity] PostgreSQL query failed:', error);
+        announcementsError = true;
+        auditError = true;
+    }
 
     return (
         <main className="container-shell py-10 sm:py-12">
