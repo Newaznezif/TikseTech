@@ -1,7 +1,7 @@
 # TIKSE TECH — AletCloud Authentication Implementation Plan
 
 Date: 2026-12-14
-Status: design only; no authentication code or user records changed.
+Status: staged foundation implemented on the migration branch; not production-ready and not switched on.
 
 ## Objective
 
@@ -70,3 +70,24 @@ For each source Supabase Auth user:
 - Maintain an encrypted backup of the target database and prove restore before production cutover.
 - If any account cannot be mapped confidently, stop and resolve it rather than silently creating a duplicate.
 - This plan does not authorize a production import, OAuth configuration change, environment-variable update, or deployment.
+
+
+## Migration-branch implementation status (2026-12-16)
+
+Implemented and committed on `migration/aletcloud-postgres-auth`:
+
+- `database/aletcloud/002_better_auth_schema.sql`: idempotent Better Auth core tables (`user`, `session`, `account`, `verification)); IDs are text to preserve imported Supabase UUIDs.
+- `lib/aletcloud-db.ts`: server-only PostgreSQL pool, max 3 connections, strict TLS certificate validation in production, optional CA supplied through `DATABASE_SSL_CA`.
+- `lib/better-auth.ts`: Better Auth PostgreSQL configuration, bcrypt-compatible hash/verify, UUID generation, optional Google provider, and participant-profile creation hook.
+- `app/api/auth/[...all]/route.ts`: Next.js App Router handler.
+- `lib/better-auth-client.ts`: client helper.
+- CI now applies both SQL migrations twice and checks the Better Auth schema, then runs tests and production build.
+
+Important limits:
+
+- The Better Auth route is an isolated migration foundation. Existing production actions, session resolution, Supabase Storage workflows, and data-access functions still use Supabase. No live authentication path has been switched.
+- Email/password sign-up is deliberately disabled in the new Better Auth config until a transactional email provider is configured for verification and password-recovery messages. Existing verified users can be migrated and tested, but registration and recovery are not ready.
+- Google sign-in is enabled only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are supplied. These values are not present in this repository and must be configured as server-only AletCloud variables after callback testing.
+- The target AletCloud database has not received either migration. The CI PostgreSQL service is disposable and is only a schema/build test.
+- The app still needs the complete SQL data-access rewrite, role/suspension enforcement across every protected server action, private object-storage adapter, data export/import validation, email delivery integration, and end-to-end auth tests before cutover.
+- Do not deploy this branch to the production AletCloud app: that app currently auto-deploys `main`, and its environment is still configured for Supabase.
