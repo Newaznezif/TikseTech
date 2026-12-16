@@ -91,3 +91,16 @@ Important limits:
 - The target AletCloud database has not received either migration. The CI PostgreSQL service is disposable and is only a schema/build test.
 - The app still needs the complete SQL data-access rewrite, role/suspension enforcement across every protected server action, private object-storage adapter, data export/import validation, email delivery integration, and end-to-end auth tests before cutover.
 - Do not deploy this branch to the production AletCloud app: that app currently auto-deploys `main`, and its environment is still configured for Supabase.
+
+
+## Current code state
+
+- Better Auth route and PostgreSQL adapter are implemented in the migration branch.
+- Profile session resolution now trusts Better Auth identity plus the PostgreSQL profile role and account status. Suspended accounts are denied; the suspension action also deletes existing Better Auth sessions.
+- Email/password sign-in uses the Better Auth credential provider and custom bcrypt verification so imported Supabase bcrypt hashes can be reused.
+- Google OAuth is conditional on server-side Google credentials. Imported Google identity subjects are mapped to Better Auth Google account rows.
+- Registration, password recovery, email change and email verification remain closed until a transactional email provider is configured and tested.
+- The migration script preserves Supabase Auth UUIDs, bcrypt hashes and Google provider subjects. Existing sessions are not migrated; users will authenticate again.
+- The `profiles.auth_user_id` column is text and has a foreign key to Better Auth `user.id`.
+
+See `docs/migration/ALETCLOUD_EXECUTION_RUNBOOK.md` for private-environment requirements and guarded migration commands.
