@@ -61,7 +61,7 @@ Set these only on an isolated migration/staging runtime first. Do not commit the
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google OAuth credentials for the new Better Auth callback. |
 | `MIGRATION_CONFIRMATION` | One-time execution confirmation value required for write runs. |
 
-Email verification, password recovery and email-address changes remain disabled until a transactional email provider is configured and tested.
+Email verification, password recovery and email-address changes are enabled only when `RESEND_API_KEY` and `EMAIL_FROM` are configured and the sender domain has been verified.
 
 ## Database migration
 
