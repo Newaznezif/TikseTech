@@ -1,10 +1,46 @@
 # TIKSE TECH — AletCloud PostgreSQL and Authentication Migration Audit
 
-Date: 2026-12-14
+Date: 2026-12-16
 Repository: NewazNezif/TikseTech
 Production branch: main (must remain unchanged until approved)
 Migration branch: migration/aletcloud-postgres-auth
 Production URL: https://tikse-tech.app.aletcloud.com
+
+## Current implementation status — 2026-12-16
+
+The initial audit above records the original Supabase coupling. Since then, the migration branch has been refactored substantially:
+
+- Removed the application runtime Supabase client modules `lib/supabase.ts` and `lib/supabase-server.ts`.
+- Replaced the main data-access layer with PostgreSQL-backed operations in `lib/store.ts`.
+- Replaced Supabase Auth session resolution with Better Auth and PostgreSQL profile/role/account-status checks.
+- Added Better Auth core schema in `database/aletcloud/002_better_auth_schema.sql`, including a foreign key from `profiles.auth_user_id` to Better Auth `user.id`.
+- Added bcrypt-compatible credential verification and Google provider account mapping.
+- Added conditional Resend email verification, password recovery and email-change flows. Registration/recovery/email changes remain disabled unless `RESEND_API_KEY` and `EMAIL_FROM` are configured.
+- Migrated the primary application/admin workflows and dashboard reads to PostgreSQL: programs, applications, enrollments, reviews, participant administration, announcements, notifications, assignments, certificate templates, issuance, verification and revocation.
+- Added a private S3-compatible object-storage adapter and a storage migration script. The Supabase JS SDK remains only for the one-time private Storage export script; no Supabase runtime data/auth client remains in application routes/actions.
+- Added guarded database and private-storage migration scripts plus `docs/migration/ALETCLOUD_EXECUTION_RUNBOOK.md`.
+- Added CI checks for idempotent schema application, certificate notification trigger behavior, migration-script syntax, unit tests, PostgreSQL store integration tests and production build.
+
+**CI status:** The PostgreSQL schema and application-store integration suite have passed on the migration branch. The newest commit is still undergoing CI validation; use the GitHub Actions status for the final head before merging.
+
+**Not yet performed:** no schema has been applied to the actual AletCloud database, no Supabase rows or authentication accounts have been imported, no storage bucket has been created, and no live object has been moved. No production environment variable, Google OAuth redirect, Supabase project or production deployment has been changed.
+
+### Verified source snapshot (2026-12-16)
+
+- 15 public application tables: 7 profile rows, 2 programs, 1 application, 1 audit log, 1 challenge document, 2 certificate templates; all other application tables currently contain zero rows.
+- Supabase Auth: 6 users, all confirmed; 4 bcrypt password hashes; 4 email identity rows and 5 Google identity rows. All 6 users have at least one password or Google sign-in method.
+- Profile mapping: 6 of 7 profiles have a valid auth-user link. One ADMIN-role profile has no auth ID and no matching auth-user email; it is imported as an unlinked profile and is not attached to another account.
+- Private Storage: 9 objects totaling 1,134,324 bytes (8 certificate assets, 1 challenge PDF, 0 assignment submissions).
+
+### Remaining hard gates
+
+1. Arrange an isolated AletCloud runtime. The current Solo account has one application slot and production auto-deploys from `main`; do not use the live app as a staging target.
+2. Provision a private AletCloud S3-compatible bucket and obtain endpoint/region/credentials. No bucket was created because storage requires payment and the account balance is currently zero.
+3. Configure private environment variables only on the isolated runtime: target DB URL/CA, source Supabase direct DB URL, Supabase Storage service key, S3 credentials, Better Auth secret/URL, Google OAuth credentials and Resend sender.
+4. Run the database migration script in dry-run mode, then only after backup and explicit approval use its guarded `--apply` mode. Verify all row counts and profile/auth links.
+5. Run the private Storage migration dry-run and then apply; verify all nine objects and every database reference.
+6. End-to-end test login with imported bcrypt accounts, Google sign-in, registration and recovery (when Resend is configured), email changes, suspension, role boundaries, applications, assignments, certificates, signed downloads and audit events.
+7. Obtain explicit production cutover approval. Only then change the live deployment branch/environment and Google OAuth callback. Keep Supabase available for rollback.
 
 ## Migration decisions
 
@@ -88,7 +124,7 @@ Bucket objects, storage policies, signed URL behavior, and actual object counts 
 
 The live migration history includes schema, challenge/submission, role-helper, application-review, certificate-template/asset, notifications, and certificate verification migrations. The source has several Supabase-specific extensions and services. Do not blindly copy all installed extensions or Supabase system schemas. Rebuild only the PostgreSQL features actually required by application code.
 
-## Repository audit findings
+## Repository audit findings (initial audit, 2026-12-14)
 
 Stack: Next.js 15, React 19, TypeScript. Production app is deployed on AletCloud and auto-deploys from GitHub main.
 
@@ -112,7 +148,7 @@ Supabase SDK dependencies are present in package.json: `@supabase/ssr` and `@sup
 
 Important: some operations are implemented directly in server actions rather than only through `lib/store.ts`. Replacing the store alone will not complete migration. Authorization and role checks must be audited for every server action and route.
 
-## Proposed target architecture (subject to validation)
+## Target architecture (implementation staged; production validation pending)
 
 - AletCloud managed PostgreSQL for application data and auth tables.
 - Server-only PostgreSQL access through a supported Node PostgreSQL driver and a connection pool sized conservatively for the 10-connection Solo limit.
@@ -122,7 +158,7 @@ Important: some operations are implemented directly in server actions rather tha
 - Existing Resend integration can be evaluated for transactional email delivery; credentials remain server-side.
 - Independent encrypted backups, restore drills, and monitoring because Solo has no managed backups.
 
-Do not treat this proposed architecture as implemented.
+The migration-branch implementation is now staged as described in the current-status section below. It is not yet deployed to an isolated AletCloud runtime or production.
 
 ## Required migration sequence
 
