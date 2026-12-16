@@ -64,6 +64,8 @@ Set these only on an isolated migration/staging runtime first. Do not commit the
 
 Email verification, password recovery and email-address changes are enabled only when `RESEND_API_KEY` and `EMAIL_FROM` are configured and the sender domain has been verified.
 
+Google OAuth callback: Better Auth expects `https://<deployment-host>/api/auth/callback/google`. The app then routes the authenticated user through `/auth/complete` so PostgreSQL roles determine the correct dashboard. Add the exact isolated deployment callback to Google Cloud only when an isolated domain exists; do not replace the current production callback until the approved cutover.
+
 ## Database migration
 
 The guarded script applies the two schema files, requires all target tables to be empty, copies the 15 public application tables, and migrates authentication identities.
