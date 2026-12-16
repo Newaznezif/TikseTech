@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { markNotificationReadAction } from '@/actions/notifications';
 import { getSessionUser } from '@/lib/session';
-import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
 import { SectionLoadState } from '@/components/section-load-state';
 
 export const metadata = { title: 'Notifications | TIKSE TECH' };
@@ -10,13 +10,12 @@ export const metadata = { title: 'Notifications | TIKSE TECH' };
 export default async function NotificationsPage() {
     const session = await getSessionUser();
     if (!session) redirect('/login?next=/notifications');
-    const supabase = await createSupabaseServerClient();
-    const { data: notifications, error } = await supabase.from('notifications')
-        .select('id,title,message,link,read_at,created_at')
-        .eq('recipient_id', session.profileId)
-        .order('created_at', { ascending: false })
-        .limit(100);
-    if (error) return <main className="container-shell py-10"><h1 className="text-3xl font-black">Notifications</h1><SectionLoadState title="Notifications are unavailable" message="The notification inbox could not be loaded. Refresh the page or contact support." href="/notifications" linkLabel="Reload notifications"/></main>;
+    const { rows: notifications } = await getAletCloudPool().query(
+        `SELECT id,title,message,link,read_at,created_at
+         FROM public.notifications WHERE recipient_id = $1
+         ORDER BY created_at DESC LIMIT 100`,
+        [session.profileId]
+    );
     const items = notifications || [];
     const unread = items.filter(item => !item.read_at).length;
     return <main className="container-shell py-10 sm:py-12">
