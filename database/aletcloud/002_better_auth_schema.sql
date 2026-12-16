@@ -15,6 +15,20 @@ CREATE TABLE IF NOT EXISTS public."user" (
   "updatedAt" timestamptz NOT NULL DEFAULT now()
 );
 
+DO $
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'profiles_auth_user_id_fkey'
+      AND conrelid = 'public.profiles'::regclass
+  ) THEN
+    ALTER TABLE public.profiles
+      ADD CONSTRAINT profiles_auth_user_id_fkey
+      FOREIGN KEY (auth_user_id) REFERENCES public."user"("id")
+      ON DELETE SET NULL;
+  END IF;
+END $;
+
 CREATE TABLE IF NOT EXISTS public."session" (
   "id" text PRIMARY KEY,
   "userId" text NOT NULL REFERENCES public."user"("id") ON DELETE CASCADE,
