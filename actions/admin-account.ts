@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
 import { getAletCloudPool } from '@/lib/aletcloud-db';
 import { betterAuthServer } from '@/lib/better-auth';
+import { appUrl } from '@/lib/env';
 
 const accountPath = '/admin/account';
 
@@ -57,9 +58,18 @@ export async function requestAdminEmailChange(formData: FormData) {
   if (!email || email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
     redirect(accountPath + '?error=email');
   }
-  // Email changes must remain disabled until the new mail provider is configured
-  // to verify the new address before updating Better Auth and profiles together.
-  redirect(accountPath + '?error=email-change-unavailable');
+  if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM || !appUrl) {
+    redirect(accountPath + '?error=email-change-unavailable');
+  }
+  try {
+    await betterAuthServer.api.changeEmail({
+      body: { newEmail: email, callbackURL: appUrl + accountPath },
+      headers: await headers()
+    });
+  } catch {
+    redirect(accountPath + '?error=email-change-failed');
+  }
+  redirect(accountPath + '?email-pending=1');
 }
 
 export async function changeAdminPassword(formData: FormData) {
