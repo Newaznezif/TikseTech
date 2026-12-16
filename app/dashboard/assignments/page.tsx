@@ -1,7 +1,8 @@
 import { redirect } from 'next/navigation';
 import { submitAssignment } from '@/actions/assignments';
 import { getSessionUser } from '@/lib/session';
-import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
+import { getPrivateObjectUrl } from '@/lib/object-storage';
 import { SectionLoadState } from '@/components/section-load-state';
 
 export const metadata = { title: 'My assignments | TIKSE TECH' };
@@ -9,14 +10,19 @@ export const metadata = { title: 'My assignments | TIKSE TECH' };
 export default async function MyAssignmentsPage() {
     const session = await getSessionUser();
     if (!session) redirect('/login');
-    const supabase = await createSupabaseServerClient();
     const [challengeResult, submissionResult] = await Promise.all([
-        supabase.from('challenge_documents').select('*').eq('is_published', true).order('created_at', { ascending: false }),
-        supabase.from('assignment_submissions').select('*').eq('applicant_id', session.profileId).order('submitted_at', { ascending: false })
+        getAletCloudPool().query('SELECT * FROM public.challenge_documents WHERE is_published = true ORDER BY created_at DESC'),
+        getAletCloudPool().query('SELECT * FROM public.assignment_submissions WHERE applicant_id = $1 ORDER BY submitted_at DESC', [session.profileId])
     ]);
-    if (challengeResult.error || submissionResult.error) {
-        console.error('[participant-assignments] Data query failed:', challengeResult.error || submissionResult.error);
-        return <main className="container-shell py-12"><h1 className="text-3xl font-black text-slate-950">Challenges & submissions</h1><SectionLoadState title="Assignment data is unavailable" message="Your assignment workspace is available, but challenge or submission records could not be retrieved. Your existing submissions have not been changed. Reload this section or contact support." href="/dashboard/assignments" linkLabel="Reload assignments" /></main>;
+    const challenges = await Promise.all(challengeResult.rows.map(async c => {
+        try { return { ...c, downloadUrl: await getPrivateObjectUrl(c.file_path, 300) }; }
+        catch { return { ...c, downloadUrl: '' }; }
+    }));
+    const submissions = await Promise.all(submissionResult.rows.map(async s => {
+        try { return { ...s, downloadUrl: await getPrivateObjectUrl(s.file_path, 300) }; }
+        catch { return { ...s, downloadUrl: '' }; }
+    }));
+    return <main className="container-shell py-12"><h1 className="text-3xl font-black text-slate-950">Challenges & submissions</h1><SectionLoadState title="Assignment data is unavailable" message="Your assignment workspace is available, but challenge or submission records could not be retrieved. Your existing submissions have not been changed. Reload this section or contact support." href="/dashboard/assignments" linkLabel="Reload assignments" /></main>;
     }
     const challenges = await Promise.all((challengeResult.data || []).map(async c=>{
         const signed = await supabase.storage.from('challenge-pdfs').createSignedUrl(c.file_path, 300);
