@@ -6,13 +6,12 @@ export function getRequiredEnv(name: string) {
     return value;
 }
 
-// The production origin is fixed to the active AletCloud deployment.
-// A stale Vercel environment variable can never override participant links.
+// Prefer the configured Better Auth deployment origin for isolated migration/staging.
+// Production remains on the current AletCloud URL unless explicitly overridden.
 const productionAppUrl = 'https://tikse-tech.app.aletcloud.com';
 
-// Localhost is permitted only when Next.js is explicitly running in development.
-// Any deployment or non-development runtime defaults to the production origin,
-// even if NODE_ENV is unexpectedly unset by the hosting platform.
+// Localhost is permitted only in development/test. On deployments, the new
+// Better Auth origin takes precedence, then the public app URL, then production.
 export const appUrl = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test'
     ? (process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, '') || 'http://localhost:3000')
-    : productionAppUrl;
+    : (process.env.BETTER_AUTH_URL || process.env.NEXT_PUBLIC_APP_URL || productionAppUrl).replace(/\/+$/, '');
