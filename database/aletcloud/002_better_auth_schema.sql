@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS public."user" (
   "updatedAt" timestamptz NOT NULL DEFAULT now()
 );
 
-DO $
+DO $migration$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint
@@ -27,7 +27,7 @@ BEGIN
       FOREIGN KEY (auth_user_id) REFERENCES public."user"("id")
       ON DELETE SET NULL;
   END IF;
-END $;
+END $migration$;
 
 CREATE TABLE IF NOT EXISTS public."session" (
   "id" text PRIMARY KEY,
