@@ -1,7 +1,8 @@
 import { redirect } from 'next/navigation';
 import { reviewAssignment } from '@/actions/assignments';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
-import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
+import { getPrivateObjectUrl } from '@/lib/object-storage';
 import { SectionLoadState } from '@/components/section-load-state';
 
 export const metadata = { title: 'Assignment reviews | TIKSE TECH' };
@@ -10,23 +11,18 @@ export default async function AdminReviewsPage() {
     const session = await getSessionUser();
     if (!session) redirect('/login');
     if (!hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) redirect('/dashboard');
-    const admin = await createSupabaseServerClient();
-    const { data: submissions, error } = await admin.from('assignment_submissions').select('*').order('submitted_at', { ascending: true });
-    if (error) {
-        console.error('[admin-reviews] Submission query failed:', error);
-        return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Assignment reviews</h1><SectionLoadState title="Assignment submissions are unavailable" message="The review workspace is available, but submission records could not be retrieved. Check administrator database permissions and reload this section." href="/admin/reviews" linkLabel="Reload assignment reviews" /></main>;
-    }
-    const applicantIds = [...new Set((submissions || []).map(s=>s.applicant_id))];
-    const challengeIds = [...new Set((submissions || []).map(s=>s.challenge_id))];
-    const [profilesResult, challengesResult] = await Promise.all([
-        applicantIds.length ? admin.from('profiles').select('id,full_name,email').in('id', applicantIds) : Promise.resolve({data:[],error:null}),
-        challengeIds.length ? admin.from('challenge_documents').select('id,title,field').in('id', challengeIds) : Promise.resolve({data:[],error:null})
-    ]);
-    const profiles = new Map((profilesResult.data || []).map(p=>[p.id,p]));
-    const challenges = new Map((challengesResult.data || []).map(c=>[c.id,c]));
-    const cards = await Promise.all((submissions || []).map(async s=>{
-        const signed = await admin.storage.from('assignment-submissions').createSignedUrl(s.file_path, 300);
-        return {...s, applicant:profiles.get(s.applicant_id), challenge:challenges.get(s.challenge_id), fileUrl:signed.data?.signedUrl || ''};
+    const { rows } = await getAletCloudPool().query(
+        `SELECT s.*, p.full_name, p.email, c.title AS challenge_title, c.field AS challenge_field
+         FROM public.assignment_submissions s
+         LEFT JOIN public.profiles p ON p.id = s.applicant_id
+         LEFT JOIN public.challenge_documents c ON c.id = s.challenge_id
+         ORDER BY s.submitted_at ASC`
+    );
+    const cards = await Promise.all(rows.map(async s => {
+        let fileUrl = '';
+        try { fileUrl = await getPrivateObjectUrl(s.file_path, 300); } catch { /* storage is not connected yet */ }
+        return { ...s, applicant: { full_name: s.full_name, email: s.email },
+            challenge: { title: s.challenge_title, field: s.challenge_field }, fileUrl };
     }));
     return <main className="container-shell py-12">
         <div className="mb-9"><p className="text-xs font-bold uppercase tracking-[0.22em] text-blue-700">Administrator workspace</p><h1 className="mt-2 text-4xl font-black text-slate-950">Assignment review queue</h1><p className="mt-2 text-slate-600">Open each submission, score it out of 100, and provide actionable feedback.</p></div>
