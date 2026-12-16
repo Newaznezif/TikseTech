@@ -66,7 +66,7 @@ export default async function AdminActivityPage({ searchParams }: { searchParams
                             <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-blue-700">Communication feed</p><h2 className="mt-1 text-xl font-black text-slate-950">Published announcements</h2></div>
                             <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">{announcements.length}</span>
                         </div>
-                        {announcementsResult.error ? <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">Announcements could not be loaded. Refresh this page or check database access.</p> : announcements.length ? (
+                        {announcementsError ? <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">Announcements could not be loaded. Refresh this page or check database access.</p> : announcements.length ? (
                             <div className="space-y-3">
                                 {announcements.map(item => (
                                     <article key={item.id} className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
@@ -83,7 +83,7 @@ export default async function AdminActivityPage({ searchParams }: { searchParams
                             <div><p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-500">Governance</p><h2 className="mt-1 text-xl font-black text-slate-950">Recent admin activity</h2></div>
                             <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">{auditEvents.length}</span>
                         </div>
-                        {auditResult.error ? <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">Audit activity could not be loaded. Check administrator database permissions.</p> : auditEvents.length ? (
+                        {auditError ? <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">Audit activity could not be loaded. Check administrator database permissions.</p> : auditEvents.length ? (
                             <ol className="divide-y divide-slate-100">
                                 {auditEvents.map(event => (
                                     <li key={event.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
