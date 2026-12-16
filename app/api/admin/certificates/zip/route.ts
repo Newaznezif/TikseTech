@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
 import { deflateRawSync } from 'node:zlib';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
-import { getSupabaseAdminClient } from '@/lib/supabase';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
+import { downloadPrivateObject } from '@/lib/object-storage';
 import { generateCertificatePdf } from '@/lib/certificate';
 
 export const runtime = 'nodejs';
@@ -61,65 +62,62 @@ export async function POST(request: NextRequest) {
     if (!session || !hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) {
         return new Response('Administrator access is required.', { status: 403 });
     }
-    const admin = getSupabaseAdminClient();
-    if (!admin) return new Response('Certificate service is unavailable.', { status: 503 });
 
     let ids: string[] = [];
     try {
         const body: unknown = await request.json();
-        const certificateIds: unknown[] =
-            typeof body === 'object' && body !== null &&
-            'certificateIds' in body && Array.isArray(body.certificateIds)
-                ? body.certificateIds
-                : [];
-        const validIds = certificateIds.filter(
-            (id): id is string => typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)
-        );
-        ids = Array.from(new Set<string>(validIds)).slice(0, 500);
+        const values: unknown[] = typeof body === 'object' && body !== null &&
+            'certificateIds' in body && Array.isArray(body.certificateIds) ? body.certificateIds : [];
+        ids = Array.from(new Set(values.filter((id): id is string =>
+            typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id)))).slice(0, 500);
     } catch {
         return new Response('Invalid request body.', { status: 400 });
     }
     if (!ids.length) return new Response('Select at least one certificate.', { status: 400 });
 
-    const { data: certificates, error } = await admin.from('certificates')
-        .select('id,participant_id,program_id,certificate_number,verification_code,certificate_title,issued_at,completed_at,status')
-        .in('id', ids).eq('status', 'ACTIVE');
-    if (error) return new Response('Certificate records could not be loaded.', { status: 500 });
-    if (!certificates?.length) return new Response('No active certificates were found.', { status: 404 });
+    const { rows: certificates } = await getAletCloudPool().query(
+        `SELECT c.*, p.full_name AS participant_name, pr.title AS program_title,
+                pr.category AS program_category, pr.duration AS program_duration,
+                ct.certificate_title AS design_certificate_title, ct.subtitle, ct.issuer_name,
+                ct.signer_name, ct.signer_title, ct.signature_text, ct.primary_color, ct.accent_color,
+                ct.frame_style, ct.signature_image_path, ct.stamp_image_path, ct.tikse_logo_path,
+                ct.partner_logo_paths
+         FROM public.certificates c
+         JOIN public.profiles p ON p.id = c.participant_id
+         JOIN public.programs pr ON pr.id = c.program_id
+         LEFT JOIN public.certificate_templates ct ON ct.program_id = c.program_id
+         WHERE c.id = ANY($1::uuid[]) AND c.status = 'ACTIVE'`,
+        [ids]
+    );
+    if (!certificates.length) return new Response('No active certificates were found.', { status: 404 });
 
     const files: { name: string; data: Buffer }[] = [];
     for (const certificate of certificates) {
-        const [participant, program, templateResult] = await Promise.all([
-            admin.from('profiles').select('full_name').eq('id', certificate.participant_id).single(),
-            admin.from('programs').select('title,category,duration').eq('id', certificate.program_id).single(),
-            admin.from('certificate_templates').select('certificate_title,subtitle,issuer_name,signer_name,signer_title,signature_text,primary_color,accent_color,frame_style,signature_image_path,stamp_image_path,tikse_logo_path,partner_logo_paths').eq('program_id', certificate.program_id).maybeSingle()
-        ]);
-        if (participant.error || program.error) continue;
-        if (templateResult.error && templateResult.error.code !== '42P01') continue;
-        const template = templateResult.data;
-        const loadAsset = async (path?: string | null) => {
-            if (!path) return null;
-            const result = await admin.storage.from('certificate-assets').download(path);
-            if (result.error || !result.data) throw new Error('Certificate branding asset could not be loaded.');
-            return Buffer.from(await result.data.arrayBuffer());
-        };
+        const loadAsset = async (key?: string | null) => key ? downloadPrivateObject(key) : null;
         try {
+            const partnerKeys = Array.isArray(certificate.partner_logo_paths) ? certificate.partner_logo_paths.slice(0, 6) : [];
             const [signatureImage, stampImage, tikseLogoImage, partners] = await Promise.all([
-                loadAsset(template?.signature_image_path), loadAsset(template?.stamp_image_path),
-                loadAsset(template?.tikse_logo_path),
-                Promise.all((Array.isArray(template?.partner_logo_paths) ? template.partner_logo_paths.slice(0, 6) : []).map((path: string) => loadAsset(path)))
+                loadAsset(certificate.signature_image_path), loadAsset(certificate.stamp_image_path),
+                loadAsset(certificate.tikse_logo_path), Promise.all(partnerKeys.map((key: string) => loadAsset(key)))
             ]);
+            const design = certificate.design_certificate_title ? {
+                certificate_title: certificate.design_certificate_title, subtitle: certificate.subtitle,
+                issuer_name: certificate.issuer_name, signer_name: certificate.signer_name,
+                signer_title: certificate.signer_title, signature_text: certificate.signature_text,
+                primary_color: certificate.primary_color, accent_color: certificate.accent_color,
+                frame_style: certificate.frame_style
+            } : null;
             const pdf = await generateCertificatePdf({
-                participantName: participant.data.full_name, programName: program.data.title,
-                category: program.data.category, duration: program.data.duration,
-                completedAt: certificate.completed_at, issuedAt: certificate.issued_at, verificationCode: certificate.verification_code,
-                certificateNumber: certificate.certificate_number, design: template || null,
-                signatureImage, stampImage, tikseLogoImage,
-                partnerLogoImages: partners.filter((item): item is NonNullable<typeof item> => item !== null)
+                participantName: certificate.participant_name, programName: certificate.program_title,
+                category: certificate.program_category, duration: certificate.program_duration,
+                completedAt: certificate.completed_at, issuedAt: certificate.issued_at,
+                verificationCode: certificate.verification_code, certificateNumber: certificate.certificate_number,
+                design, signatureImage, stampImage, tikseLogoImage,
+                partnerLogoImages: partners.filter((item): item is Buffer => item !== null)
             });
             files.push({ name: pdf.fileName, data: pdf.buffer });
-        } catch (assetError) {
-            console.error('[certificate-zip] Certificate PDF could not be rendered:', assetError);
+        } catch (error) {
+            console.error('[certificate-zip] Certificate PDF could not be rendered:', error);
         }
     }
     if (!files.length) return new Response('No selected certificates could be rendered.', { status: 500 });
