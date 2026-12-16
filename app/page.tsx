@@ -3,7 +3,6 @@ import { BriefcaseBusiness, CheckCircle2, Globe2, GraduationCap, ShieldCheck, Us
 
 import { Button } from '@/components/ui/button';
 import { listPrograms } from '@/lib/store';
-import { getSupabaseAdminClient } from '@/lib/supabase';
 import { SectionLoadState } from '@/components/section-load-state';
 
 export default async function HomePage() {
