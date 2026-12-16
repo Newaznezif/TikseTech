@@ -66,6 +66,7 @@ export default async function DashboardPage() {
             console.error("[participant-dashboard] PostgreSQL query failed:", error);
             return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Participant dashboard</h1><SectionLoadState title="Your dashboard data is unavailable" message="Your participant workspace is available, but some account records could not be retrieved. Your saved information has not been changed. Reload this section or contact support if the issue continues." href="/dashboard" linkLabel="Reload dashboard" /></main>;
         }
+    }
 
     const activeEnrollments = enrollments.filter(item => ["ENROLLED", "ACTIVE"].includes(item.status)).length;
     const acceptedApplications = applications.filter(item => item.status === "ACCEPTED").length;
