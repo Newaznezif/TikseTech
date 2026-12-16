@@ -2,7 +2,7 @@ import { betterAuth } from 'better-auth';
 import { nextCookies } from 'better-auth/next-js';
 import bcrypt from 'bcryptjs';
 import { getAletCloudPool } from '@/lib/aletcloud-db';
-import { isAuthEmailConfigured, sendAuthEmail } from '@/lib/email';
+import { escapeHtml, isAuthEmailConfigured, sendAuthEmail } from '@/lib/email';
 
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
@@ -31,7 +31,7 @@ export const betterAuthServer = betterAuth({
             const sent = await sendAuthEmail({
                 to: user.email,
                 subject: 'Reset your TIKSE TECH password',
-                html: '<p>Hello ' + user.name + ',</p><p>Use the secure link below to reset your TIKSE TECH password:</p><p><a href="' + url + '">Reset password</a></p><p>If you did not request this, ignore this email.</p>'
+                html: '<p>Hello ' + escapeHtml(user.name) + ',</p><p>Use the secure link below to reset your TIKSE TECH password:</p><p><a href="' + escapeHtml(url) + '">Reset password</a></p><p>If you did not request this, ignore this email.</p>'
             });
             if (!sent) throw new Error('Password reset email delivery is not configured.');
         },
@@ -53,7 +53,7 @@ export const betterAuthServer = betterAuth({
             const sent = await sendAuthEmail({
                 to: user.email,
                 subject: 'Verify your TIKSE TECH email address',
-                html: '<p>Hello ' + user.name + ',</p><p>Verify your email address to activate your TIKSE TECH account:</p><p><a href="' + url + '">Verify email address</a></p>'
+                html: '<p>Hello ' + escapeHtml(user.name) + ',</p><p>Verify your email address to activate your TIKSE TECH account:</p><p><a href="' + escapeHtml(url) + '">Verify email address</a></p>'
             });
             if (!sent) throw new Error('Email verification delivery is not configured.');
         },
