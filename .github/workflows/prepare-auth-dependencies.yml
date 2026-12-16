@@ -1,4 +1,5 @@
 name: Prepare PostgreSQL authentication dependencies
+# Branch-only dependency bootstrap; never touches the production deployment.
 
 on:
   push:
