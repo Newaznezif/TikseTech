@@ -19,7 +19,7 @@ const errors: Record<string, string> = {
     "oauth-failed": "Google/GitHub sign-in could not be completed. Try again or use email registration."
 };
 
-export default async function RegisterPage({ searchParams }: { searchParams?: Promise<{ error?: string }> }) {
+export default async function RegisterPage({ searchParams }: { searchParams?: Promise<{ error?: string; success?: string }> }) {
     const params = searchParams ? await searchParams : {};
     return (
         <main className="container-shell py-10 sm:py-16">
@@ -39,6 +39,7 @@ export default async function RegisterPage({ searchParams }: { searchParams?: Pr
                     <p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-700">Join the community</p>
                     <h2 className="mt-3 text-3xl font-black tracking-tight text-slate-950">Create your account</h2>
                     <p className="mt-2 text-sm leading-6 text-slate-600">Set up your participant profile to apply for programs and manage your progress.</p>
+                    {params.success === 'verification-sent' ? <p role="status" className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm leading-6 text-emerald-900">Check your inbox for a verification link. Your account will be activated after you verify your email address.</p> : null}
                     {params.error && errors[params.error] ? <p role="alert" className="mt-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm leading-6 text-rose-800">{errors[params.error]}</p> : null}
                     <div className="mt-7"><SocialAuthButtons source="register" /></div>
                     <div className="my-6 flex items-center gap-3"><span className="h-px flex-1 bg-slate-200" /><span className="text-[11px] font-bold uppercase tracking-[0.16em] text-slate-400">Or register with email</span><span className="h-px flex-1 bg-slate-200" /></div>
