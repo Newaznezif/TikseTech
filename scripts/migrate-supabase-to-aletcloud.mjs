@@ -187,8 +187,16 @@ async function main() {
     try {
       await client.query('BEGIN');
       await client.query('ALTER TABLE public.certificates DISABLE TRIGGER certificates_notify_issued');
-      await copyPublicTables(source, client);
+      // Create auth identities first so the profiles.auth_user_id foreign key
+      // is satisfied when the public profile rows are imported.
       await copyAuthUsers(source, client);
+      await copyPublicTables(source, client);
+      const orphanProfiles = await client.query(
+        `SELECT count(*)::int AS count FROM public.profiles p
+         LEFT JOIN public."user" u ON u."id" = p.auth_user_id
+         WHERE p.auth_user_id IS NOT NULL AND u."id" IS NULL`
+      );
+      if (orphanProfiles.rows[0].count !== 0) throw new Error('Some profiles do not map to an imported authentication identity.');
       await client.query('ALTER TABLE public.certificates ENABLE TRIGGER certificates_notify_issued');
       await client.query('COMMIT');
     } catch (error) {
