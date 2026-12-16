@@ -46,23 +46,24 @@ export async function loginUser(formData: FormData) {
     if (!email || !password) redirect(loginPath + '?error=invalid-credentials');
 
     if (hasDatabaseAuth()) {
+        let authUserId = '';
         try {
-            await betterAuthServer.api.signInEmail({
+            const signInResult = await betterAuthServer.api.signInEmail({
+                returnHeaders: true,
                 body: { email, password, rememberMe: true },
                 headers: await headers()
             });
+            authUserId = signInResult.response.user.id;
         } catch (error) {
             console.warn('[auth] Better Auth sign-in rejected:', error instanceof Error ? error.name : 'UnknownError');
             redirect(loginPath + '?error=invalid-credentials');
         }
-
-        const authSession = await betterAuthServer.api.getSession({ headers: await headers() });
-        if (!authSession?.user?.id) redirect(loginPath + '?error=invalid-credentials');
+        if (!authUserId) redirect(loginPath + '?error=invalid-credentials');
 
         const result = await getAletCloudPool().query(
             `SELECT id, email, full_name, role, account_status
              FROM public.profiles WHERE auth_user_id = $1 LIMIT 1`,
-            [authSession.user.id]
+            [authUserId]
         );
         const profile = result.rows[0];
         if (!profile) {
