@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { updateRecoveredPassword } from '@/actions/auth';
-import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { getSessionUser } from '@/lib/session';
 
 export const metadata = { title: 'Choose a new password | TIKSE TECH' };
 
@@ -14,9 +14,8 @@ const errors: Record<string, string> = {
 
 export default async function UpdatePasswordPage({ searchParams }: { searchParams?: Promise<{ error?: string }> }) {
   const params = searchParams ? await searchParams : {};
-  const supabase = await createSupabaseServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect('/forgot-password?error=session-expired');
+  const session = await getSessionUser();
+  if (!session) redirect('/forgot-password?error=session-expired');
 
   return (
     <main className="min-h-[calc(100vh-5rem)] bg-slate-100 px-4 py-14">
