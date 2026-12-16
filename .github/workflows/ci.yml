@@ -1,8 +1,5 @@
 name: TIKSE TECH CI
 
-permissions:
-  contents: write
-
 on:
   push:
     branches: [main, 'feat/**', 'fix/**', 'transformation/**', 'migration/**']
@@ -110,25 +107,6 @@ jobs:
           END $$;
           ROLLBACK;
           SQL
-      - name: Install pinned S3-compatible storage dependencies on migration branch
-        if: github.event_name == 'push' && github.ref == 'refs/heads/migration/aletcloud-postgres-auth'
-        run: |
-          git fetch origin migration/aletcloud-postgres-auth
-          if git show origin/migration/aletcloud-postgres-auth:package.json | grep -q '"@aws-sdk/client-s3": "3.1191.0"'; then
-            echo "S3 dependencies are already present upstream."
-            git checkout origin/migration/aletcloud-postgres-auth -- package.json package-lock.json
-          else
-            npm install --save-exact --no-audit --no-fund @aws-sdk/client-s3@3.1191.0 @aws-sdk/s3-request-presigner@3.1191.0
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add package.json package-lock.json
-            if ! git diff --cached --quiet; then
-              git commit -m "build: add pinned S3 storage dependencies"
-              git fetch origin migration/aletcloud-postgres-auth
-              git rebase origin/migration/aletcloud-postgres-auth
-              git push origin HEAD:migration/aletcloud-postgres-auth
-            fi
-          fi
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
