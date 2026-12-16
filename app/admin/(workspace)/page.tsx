@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createProgram } from "@/actions/programs";
 import { getSessionUser, hasRequiredRole } from "@/lib/session";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { getAletCloudPool } from "@/lib/aletcloud-db";
 import { redirect } from "next/navigation";
 import { SectionLoadState } from "@/components/section-load-state";
 
@@ -29,31 +29,41 @@ export default async function AdminDashboardPage() {
     if (!session) redirect("/admin/login");
     if (!hasRequiredRole(session, ["ADMIN", "SUPER_ADMIN"])) redirect("/dashboard");
 
-    const supabase = await createSupabaseServerClient();
-    const [profiles, applications, programsCount, openApplications, accepted, enrollments, certificates, programs, recentApplications] = await Promise.all([
-        supabase.from("profiles").select("id", { count: "exact", head: true }).eq("role", "PARTICIPANT"),
-        supabase.from("applications").select("id", { count: "exact", head: true }),
-        supabase.from("programs").select("id", { count: "exact", head: true }).in("status", ["OPEN", "IN_PROGRESS"]),
-        supabase.from("applications").select("id", { count: "exact", head: true }).in("status", ["SUBMITTED", "UNDER_REVIEW"]),
-        supabase.from("applications").select("id", { count: "exact", head: true }).eq("status", "ACCEPTED"),
-        supabase.from("enrollments").select("id", { count: "exact", head: true }).in("status", ["ENROLLED", "ACTIVE"]),
-        supabase.from("certificates").select("id", { count: "exact", head: true }).in("status", ["ACTIVE", "REVOKED"]),
-        supabase.from("programs").select("id,title,status,category,created_at").order("created_at", { ascending: false }).limit(6),
-        supabase.from("applications").select("id,full_name,email,status,submitted_at,programs(title)").order("submitted_at", { ascending: false }).limit(6)
-    ]);
-
-    const results = [profiles, applications, programsCount, openApplications, accepted, enrollments, certificates, programs, recentApplications];
-    const queryError = results.find((result) => result.error)?.error;
-    if (queryError) console.error("[admin-dashboard] Data query failed:", queryError);
-    const stats = {
-        totalUsers: profiles.count ?? 0,
-        totalApplicants: applications.count ?? 0,
-        activePrograms: programsCount.count ?? 0,
-        openApplications: openApplications.count ?? 0,
-        acceptedParticipants: accepted.count ?? 0,
-        activeParticipants: enrollments.count ?? 0,
-        certificatesIssued: certificates.count ?? 0
-    };
+    let stats = { totalUsers: 0, totalApplicants: 0, activePrograms: 0, openApplications: 0, acceptedParticipants: 0, activeParticipants: 0, certificatesIssued: 0 };
+    let programs = { data: [] as any[] };
+    let recentApplications = { data: [] as any[] };
+    let queryError: Error | null = null;
+    try {
+        const pool = getAletCloudPool();
+        const [metricsResult, programResult, applicationResult] = await Promise.all([
+            pool.query(
+                `SELECT
+                  (SELECT count(*)::int FROM public.profiles WHERE role = 'PARTICIPANT') AS total_users,
+                  (SELECT count(*)::int FROM public.applications) AS total_applicants,
+                  (SELECT count(*)::int FROM public.programs WHERE status IN ('OPEN','IN_PROGRESS')) AS active_programs,
+                  (SELECT count(*)::int FROM public.applications WHERE status IN ('SUBMITTED','UNDER_REVIEW')) AS open_applications,
+                  (SELECT count(*)::int FROM public.applications WHERE status = 'ACCEPTED') AS accepted_participants,
+                  (SELECT count(*)::int FROM public.enrollments WHERE status IN ('ENROLLED','ACTIVE')) AS active_participants,
+                  (SELECT count(*)::int FROM public.certificates WHERE status IN ('ACTIVE','REVOKED')) AS certificates_issued`
+            ),
+            pool.query('SELECT id,title,status,category,created_at FROM public.programs ORDER BY created_at DESC LIMIT 6'),
+            pool.query(
+                `SELECT a.id,a.full_name,a.email,a.status,a.submitted_at,
+                        jsonb_build_array(jsonb_build_object('title', pr.title)) AS programs
+                 FROM public.applications a LEFT JOIN public.programs pr ON pr.id = a.program_id
+                 ORDER BY a.submitted_at DESC LIMIT 6`
+            )
+        ]);
+        const m = metricsResult.rows[0];
+        stats = { totalUsers:m.total_users, totalApplicants:m.total_applicants, activePrograms:m.active_programs,
+            openApplications:m.open_applications, acceptedParticipants:m.accepted_participants,
+            activeParticipants:m.active_participants, certificatesIssued:m.certificates_issued };
+        programs = { data: programResult.rows };
+        recentApplications = { data: applicationResult.rows };
+    } catch (error) {
+        queryError = error instanceof Error ? error : new Error('PostgreSQL query failed');
+        console.error('[admin-dashboard] PostgreSQL query failed:', error);
+    }
 
     return (
         <main className="container-shell py-8 sm:py-10">
