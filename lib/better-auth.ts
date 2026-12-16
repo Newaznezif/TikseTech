@@ -1,11 +1,14 @@
 import 'server-only';
 
 import { betterAuth } from 'better-auth';
+import { nextCookies } from 'better-auth/next-js';
 import bcrypt from 'bcryptjs';
 import { getAletCloudPool } from '@/lib/aletcloud-db';
 
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+const githubClientId = process.env.GITHUB_CLIENT_ID;
+const githubClientSecret = process.env.GITHUB_CLIENT_SECRET;
 
 export const betterAuthServer = betterAuth({
     appName: 'TIKSE TECH',
@@ -30,12 +33,10 @@ export const betterAuthServer = betterAuth({
             verify: ({ hash, password }) => bcrypt.compare(password, hash)
         }
     },
-    ...(googleClientId && googleClientSecret ? {
+    ...(googleClientId && googleClientSecret || githubClientId && githubClientSecret ? {
         socialProviders: {
-            google: {
-                clientId: googleClientId,
-                clientSecret: googleClientSecret
-            }
+            ...(googleClientId && googleClientSecret ? { google: { clientId: googleClientId, clientSecret: googleClientSecret } } : {}),
+            ...(githubClientId && githubClientSecret ? { github: { clientId: githubClientId, clientSecret: githubClientSecret } } : {})
         }
     } : {}),
     account: {
@@ -47,6 +48,7 @@ export const betterAuthServer = betterAuth({
         expiresIn: 60 * 60 * 24 * 7,
         updateAge: 60 * 60 * 24
     },
+    plugins: [nextCookies()],
     databaseHooks: {
         user: {
             create: {
