@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { reviewApplication } from '@/actions/application-review';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
-import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
 import { SectionLoadState } from '@/components/section-load-state';
 
 export const metadata = { title: 'Application review | TIKSE TECH' };
@@ -11,21 +11,23 @@ export default async function AdminApplicationsPage() {
     if (!session) redirect('/admin/login');
     if (!hasRequiredRole(session, ['ADMIN', 'SUPER_ADMIN'])) redirect('/dashboard');
 
-    // Read with the authenticated admin session so database RLS enforces
-    // the ADMIN/SUPER_ADMIN role without requiring a service-role secret.
-    const supabase = await createSupabaseServerClient();
-    const { data: applications, error } = await supabase.from('applications').select('*').order('submitted_at', { ascending: false });
-    if (error) {
-        console.error("[admin-applications] Application query failed:", error);
-        return <main className="container-shell py-12"><h1 className="text-3xl font-black text-slate-950">Applicant review</h1><SectionLoadState title="Application records are unavailable" message="The applicant review page is available, but application records could not be retrieved. Confirm administrator access and database permissions, then reload this section. No application records have been changed." href="/admin/applications" linkLabel="Reload applicant review" /></main>;
+    let applications: any[] = [];
+    let programsError: Error | null = null;
+    try {
+        const { rows } = await getAletCloudPool().query(
+            `SELECT a.*, pr.title AS program_title, pr.category AS program_category
+             FROM public.applications a
+             LEFT JOIN public.programs pr ON pr.id = a.program_id
+             ORDER BY a.submitted_at DESC`
+        );
+        applications = rows;
+    } catch (error) {
+        console.error('[admin-applications] PostgreSQL query failed:', error);
+        return <main className="container-shell py-12"><h1 className="text-3xl font-black text-slate-950">Applicant review</h1><SectionLoadState title="Application records are unavailable" message="The applicant review page is available, but application records could not be retrieved. Check PostgreSQL connectivity and reload this section. No application records have been changed." href="/admin/applications" linkLabel="Reload applicant review" /></main>;
     }
-
-    const programIds = [...new Set((applications || []).map((application) => application.program_id))];
-    const { data: programs, error: programsError } = programIds.length
-        ? await supabase.from('programs').select('id,title,category').in('id', programIds)
-        : { data: [], error: null };
-    if (programsError) console.error("[admin-applications] Program metadata query failed:", programsError);
-    const programMap = new Map((programs || []).map((program) => [program.id, program]));
+    const programMap = new Map(applications.map(application => [application.program_id, {
+        id: application.program_id, title: application.program_title, category: application.program_category
+    }]));
 
     return <main className="container-shell py-12">
         <div className="mb-9"><p className="text-xs font-bold uppercase tracking-[0.22em] text-blue-700">Admissions</p><h1 className="mt-2 text-4xl font-black text-slate-950">Applicant review</h1><p className="mt-2 text-slate-600">Review candidate details, make an admission decision, and provide feedback.</p></div>
