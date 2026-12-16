@@ -269,12 +269,12 @@ export async function saveStore(data: AppData) {
 }
 
 
-function useLocalStore() {
+function isLocalStoreEnabled() {
     return process.env.USE_LOCAL_STORE === 'true' || process.env.NODE_ENV === 'test';
 }
 
 async function withPostgresFallback<T>(context: string, operation: () => Promise<T>, fallback: () => Promise<T>): Promise<T> {
-    if (useLocalStore()) return fallback();
+    if (isLocalStoreEnabled()) return fallback();
     if (!process.env.DATABASE_URL) {
         throw new Error(`[store:${context}] DATABASE_URL is required; local fallback is disabled outside local/test mode.`);
     }
@@ -669,6 +669,6 @@ export async function addAdminNote(applicationId: string, note: string) {
 }
 
 export async function seedDemoData() {
-    if (!useLocalStore()) throw new Error('Demo seeding is only available in explicit local/test mode.');
+    if (!isLocalStoreEnabled()) throw new Error('Demo seeding is only available in explicit local/test mode.');
     await saveStore(defaultData);
 }
