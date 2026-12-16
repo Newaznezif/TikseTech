@@ -2,7 +2,7 @@ import Link from "next/link";
 import { saveParticipantAdminAction } from "@/actions/participants";
 import { notFound, redirect } from "next/navigation";
 import { getSessionUser, hasRequiredRole } from "@/lib/session";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { getAletCloudPool } from "@/lib/aletcloud-db";
 import { SectionLoadState } from "@/components/section-load-state";
 
 export const metadata = { title: "Participant record | TIKSE TECH" };
@@ -24,39 +24,54 @@ export default async function ParticipantRecordPage({ params, searchParams }: { 
   if (!session) redirect("/admin/login");
   if (!hasRequiredRole(session, ["ADMIN", "SUPER_ADMIN"])) redirect("/dashboard");
   const { id } = await params;
-  const admin = await createSupabaseServerClient();
+  let profileResult: { data: any } = { data: null };
+  let applicationsResult: { data: any[] } = { data: [] };
+  let enrollmentsResult: { data: any[] } = { data: [] };
+  let submissionsResult: { data: any[] } = { data: [] };
+  let certificatesResult: { data: any[] } = { data: [] };
+  let completionsResult: { data: any[] } = { data: [] };
+  let programsResult: { data: any[] } = { data: [] };
+  let challengesResult: { data: any[] } = { data: [] };
+  try {
+    const pool = getAletCloudPool();
+    const [profileQ, applicationsQ, enrollmentsQ, submissionsQ, certificatesQ, completionsQ] = await Promise.all([
+      pool.query(
+        `SELECT id,full_name,email,country,timezone,short_bio,education,experience,skills,
+                participant_number,account_status,github,linkedin,portfolio,website,created_at
+         FROM public.profiles WHERE id = $1 AND role = 'PARTICIPANT' LIMIT 1`, [id]
+      ),
+      pool.query('SELECT id,program_id,status,submitted_at,motivation FROM public.applications WHERE applicant_id = $1 ORDER BY submitted_at DESC', [id]),
+      pool.query('SELECT id,program_id,status,joined_at,completed_at FROM public.enrollments WHERE participant_id = $1 ORDER BY joined_at DESC', [id]),
+      pool.query('SELECT id,challenge_id,program_id,status,score,max_score,feedback,submitted_at,original_file_name FROM public.assignment_submissions WHERE applicant_id = $1 ORDER BY submitted_at DESC', [id]),
+      pool.query('SELECT id,program_id,certificate_number,certificate_title,status,issued_at FROM public.certificates WHERE participant_id = $1 ORDER BY issued_at DESC', [id]),
+      pool.query('SELECT id,program_id,status,completed_at,notes FROM public.completion_records WHERE participant_id = $1 ORDER BY completed_at DESC', [id])
+    ]);
+    profileResult = { data: profileQ.rows[0] || null };
+    applicationsResult = { data: applicationsQ.rows };
+    enrollmentsResult = { data: enrollmentsQ.rows };
+    submissionsResult = { data: submissionsQ.rows };
+    certificatesResult = { data: certificatesQ.rows };
+    completionsResult = { data: completionsQ.rows };
+    if (!profileResult.data) notFound();
 
-  const [profileResult, applicationsResult, enrollmentsResult, submissionsResult, certificatesResult, completionsResult] = await Promise.all([
-    admin.from("profiles").select("id, full_name, email, country, timezone, short_bio, education, experience, skills, participant_number, account_status, github, linkedin, portfolio, website, created_at").eq("id", id).eq("role", "PARTICIPANT").maybeSingle(),
-    admin.from("applications").select("id, program_id, status, submitted_at, motivation").eq("applicant_id", id).order("submitted_at", { ascending: false }),
-    admin.from("enrollments").select("id, program_id, status, joined_at, completed_at").eq("participant_id", id).order("joined_at", { ascending: false }),
-    admin.from("assignment_submissions").select("id, challenge_id, program_id, status, score, max_score, feedback, submitted_at, original_file_name").eq("applicant_id", id).order("submitted_at", { ascending: false }),
-    admin.from("certificates").select("id, program_id, certificate_number, certificate_title, status, issued_at").eq("participant_id", id).order("issued_at", { ascending: false }),
-    admin.from("completion_records").select("id, program_id, status, completed_at, notes").eq("participant_id", id).order("completed_at", { ascending: false })
-  ]);
-
-  if (!profileResult.data) notFound();
-  const firstError = [applicationsResult, enrollmentsResult, submissionsResult, certificatesResult, completionsResult].find((result) => result.error);
-  if (firstError?.error) {
-    console.error("[admin-participant-detail] Participant query failed:", firstError.error);
+    const programIds = [...new Set([...applicationsQ.rows, ...enrollmentsQ.rows, ...submissionsQ.rows, ...certificatesQ.rows, ...completionsQ.rows].map((item: any) => item.program_id))];
+    const challengeIds = [...new Set(submissionsQ.rows.map((item: any) => item.challenge_id))];
+    const [programQ, challengeQ] = await Promise.all([
+      programIds.length ? pool.query('SELECT id,title FROM public.programs WHERE id = ANY($1::uuid[])', [programIds]) : Promise.resolve({ rows: [] }),
+      challengeIds.length ? pool.query('SELECT id,title FROM public.challenge_documents WHERE id = ANY($1::uuid[])', [challengeIds]) : Promise.resolve({ rows: [] })
+    ]);
+    programsResult = { data: programQ.rows };
+    challengesResult = { data: challengeQ.rows };
+  } catch (error) {
+    console.error("[admin-participant-detail] PostgreSQL query failed:", error);
     return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Participant record</h1><SectionLoadState title="Participant record is unavailable" message="This participant detail page is available, but the selected account records could not be retrieved. No participant data has been changed. Reload this section." href={`/admin/participants/${id}`} linkLabel="Reload participant record" /></main>;
   }
 
-  const applications = applicationsResult.data || [];
-  const enrollments = enrollmentsResult.data || [];
-  const submissions = submissionsResult.data || [];
-  const certificates = certificatesResult.data || [];
-  const completions = completionsResult.data || [];
-  const programIds = [...new Set([...applications, ...enrollments, ...submissions, ...certificates, ...completions].map((item) => item.program_id))];
-  const challengeIds = [...new Set(submissions.map((item) => item.challenge_id))];
-  const [programsResult, challengesResult] = await Promise.all([
-    programIds.length ? admin.from("programs").select("id, title").in("id", programIds) : Promise.resolve({ data: [], error: null }),
-    challengeIds.length ? admin.from("challenge_documents").select("id, title").in("id", challengeIds) : Promise.resolve({ data: [], error: null })
-  ]);
-  if (programsResult.error || challengesResult.error) {
-    console.error("[admin-participant-detail] Program or challenge query failed:", programsResult.error || challengesResult.error);
-    return <main className="container-shell py-10"><h1 className="text-3xl font-black text-slate-950">Participant record</h1><SectionLoadState title="Learning details are unavailable" message="The participant record is available, but related program or challenge details could not be retrieved. Reload this section." href={`/admin/participants/${id}`} linkLabel="Reload participant record" /></main>;
-  }
+  const applications = applicationsResult.data;
+  const enrollments = enrollmentsResult.data;
+  const submissions = submissionsResult.data;
+  const certificates = certificatesResult.data;
+  const completions = completionsResult.data;
   const programNames = new Map((programsResult.data || []).map((item) => [item.id, item.title]));
   const challengeNames = new Map((challengesResult.data || []).map((item) => [item.id, item.title]));
   const person = profileResult.data;
