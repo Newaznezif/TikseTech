@@ -84,3 +84,17 @@ Move object bytes only after the AletCloud S3-compatible endpoint, credentials, 
 - No Supabase data, users, or storage objects are deleted or modified.
 - No production environment variables, OAuth redirect URIs, DNS, or storage settings are changed.
 - No branch is merged or deployed to production without explicit approval.
+
+
+## Implementation progress (migration branch)
+
+The PostgreSQL store and major application workflows have now been implemented:
+
+- `lib/store.ts` uses PostgreSQL queries for program, profile, application, enrollment, completion, certificate, dashboard-statistics and verification reads/writes. JSON fields are serialized and mapped to the existing application types.
+- Program and application review workflows use PostgreSQL; admission acceptance and enrollment/audit writes are transactional.
+- Participant/admin profile updates, account suspension, notifications, announcements and reporting use PostgreSQL.
+- Assignment and certificate workflows use PostgreSQL plus the new private S3-compatible adapter.
+- Admin and participant dashboard pages, application review, participant monitoring, certificate studio, challenge library, assignment review, notification inbox and profile pages have been switched to PostgreSQL reads.
+- Legacy Supabase auth callback routes are retired on this branch.
+
+The remaining hard gates are actual isolated-runtime integration tests, source data import, private object-storage bucket provisioning, transactional email, full end-to-end testing and explicit production cutover approval.
