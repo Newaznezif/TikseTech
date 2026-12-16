@@ -110,6 +110,10 @@ jobs:
           END $$;
           ROLLBACK;
           SQL
+      - name: Validate guarded migration script syntax
+        run: |
+          node --check scripts/migrate-supabase-to-aletcloud.mjs
+          node --check scripts/migrate-supabase-storage-to-aletcloud.mjs
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
