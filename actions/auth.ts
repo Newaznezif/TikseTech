@@ -178,9 +178,9 @@ export async function updateRecoveredPassword(formData: FormData) {
 /** Start an OAuth flow only for a provider configured on the server. */
 export async function startOAuth(formData: FormData) {
     const provider = String(formData.get('provider') || '');
-    const providerName = provider as 'google' | 'github';
+    const providerName: 'google' = 'google';
     const source = String(formData.get('source') || '') === 'register' ? 'register' : 'login';
-    if (!['google', 'github'].includes(provider) || !hasDatabaseAuth() || !appUrl) {
+    if (provider !== 'google' || !process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET || !hasDatabaseAuth() || !appUrl) {
         redirect('/' + source + '?error=oauth-unavailable');
     }
 
