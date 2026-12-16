@@ -1,0 +1,44 @@
+name: Prepare PostgreSQL authentication dependencies
+
+on:
+  push:
+    branches:
+      - migration/aletcloud-postgres-auth
+    paths:
+      - .github/workflows/prepare-auth-dependencies.yml
+
+permissions:
+  contents: write
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out migration branch
+        uses: actions/checkout@v4
+        with:
+          ref: migration/aletcloud-postgres-auth
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install pinned authentication and PostgreSQL packages
+        run: |
+          npm install --save-exact better-auth@1.7.30 pg@8.23.1 bcryptjs@3.0.3
+          npm install --save-dev --save-exact @types/pg@8.23.1
+
+      - name: Commit package manifest and lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          if git diff --cached --quiet; then
+            echo "Dependency manifest and lockfile are already current."
+            exit 0
+          fi
+          git commit -m "build: add pinned Better Auth and PostgreSQL dependencies"
+          git push origin HEAD:migration/aletcloud-postgres-auth
