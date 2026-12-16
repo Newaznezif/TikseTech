@@ -33,6 +33,7 @@ Exact SQL counts from the source project:
 | `notifications` | 0 |
 
 Authentication inventory: 6 users, all 6 email-confirmed, 4 users with password hashes, 9 identity rows (4 email and 5 Google), and no currently banned users. The 4 password hashes were previously confirmed as bcrypt cost 10; the migration script validates bcrypt format again during import.
+A further aggregate check confirmed that all 6 users have at least one supported sign-in method (password or Google). Three users have both a password and Google identity; no account was found without either method.
 
 Storage inventory: 9 private objects across the three buckets, totaling 1,134,324 bytes (approximately 1.08 MiB): 8 certificate assets, 1 challenge PDF and 0 assignment submissions.
 
