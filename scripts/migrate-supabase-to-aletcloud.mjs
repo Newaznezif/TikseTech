@@ -157,6 +157,13 @@ async function copyAuthUsers(source, target) {
       targetGoogle.rows[0].count !== googleAccounts) {
     throw new Error('Authentication row-count verification failed.');
   }
+  const usersWithoutLoginMethod = await target.query(
+    `SELECT count(*)::int AS count FROM public."user" u
+     WHERE NOT EXISTS (SELECT 1 FROM public."account" a WHERE a."userId" = u."id")`
+  );
+  if (usersWithoutLoginMethod.rows[0].count !== 0) {
+    throw new Error('At least one imported authentication user has no credential or Google identity.');
+  }
   console.log('Auth users:', users.length, '| bcrypt credentials:', credentialAccounts, '| Google identities:', googleAccounts);
   return { users: users.length, credentialAccounts, googleAccounts };
 }
