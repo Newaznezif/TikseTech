@@ -10,7 +10,7 @@
         "test": "vitest run",
         "migrate:supabase:db": "node scripts/migrate-supabase-to-aletcloud.mjs",
         "migrate:supabase:storage": "node scripts/migrate-supabase-storage-to-aletcloud.mjs",
-        "test:postgres": "vitest run tests/postgres-store.smoke.ts"
+        "test:postgres": "vitest run tests/postgres-store.test.ts"
     },
     "dependencies": {
         "@aws-sdk/client-s3": "3.1191.0",
