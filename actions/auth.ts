@@ -23,10 +23,18 @@ export async function registerUser(formData: FormData) {
     if (!parsed.success) redirect('/register?error=invalid-details');
 
     if (hasDatabaseAuth()) {
-        // Registration remains closed until a transactional email provider is
-        // configured for verification and recovery. This avoids unverified
-        // production accounts during the identity migration.
-        redirect('/register?error=registration-unavailable');
+        if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) {
+            redirect('/register?error=registration-unavailable');
+        }
+        try {
+            await betterAuthServer.api.signUpEmail({
+                body: { name: parsed.data.fullName, email: parsed.data.email, password: parsed.data.password },
+                headers: await headers()
+            });
+        } catch {
+            redirect('/register?error=registration-failed');
+        }
+        redirect('/register?success=verification-sent');
     }
 
     if (process.env.NODE_ENV === 'production') redirect('/register?error=server-configuration');
@@ -135,7 +143,18 @@ export async function changePassword(formData: FormData) {
 export async function requestPasswordReset(formData: FormData) {
     const email = String(formData.get('email') || '').trim().toLowerCase();
     if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) redirect('/forgot-password?error=invalid-email');
-    redirect('/forgot-password?error=unavailable');
+    if (!hasDatabaseAuth() || !process.env.RESEND_API_KEY || !process.env.EMAIL_FROM || !appUrl) {
+        redirect('/forgot-password?error=unavailable');
+    }
+    try {
+        await betterAuthServer.api.requestPasswordReset({
+            body: { email, redirectTo: appUrl + '/update-password' },
+            headers: await headers()
+        });
+    } catch {
+        redirect('/forgot-password?error=send-failed');
+    }
+    redirect('/forgot-password?sent=1');
 }
 
 export async function updateRecoveredPassword(formData: FormData) {
@@ -143,7 +162,17 @@ export async function updateRecoveredPassword(formData: FormData) {
     const confirmPassword = String(formData.get('confirmPassword') || '');
     if (password.length < 8) redirect('/update-password?error=weak-password');
     if (password !== confirmPassword) redirect('/update-password?error=password-mismatch');
-    redirect('/update-password?error=unavailable');
+    const token = String(formData.get('token') || '').trim();
+    if (!token || !hasDatabaseAuth()) redirect('/update-password?error=link-invalid');
+    try {
+        await betterAuthServer.api.resetPassword({
+            body: { newPassword: password, token },
+            headers: await headers()
+        });
+    } catch {
+        redirect('/update-password?error=link-invalid');
+    }
+    redirect('/login?password-reset=1');
 }
 
 /** Start an OAuth flow only for a provider configured on the server. */
