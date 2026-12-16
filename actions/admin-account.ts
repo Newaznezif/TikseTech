@@ -1,10 +1,11 @@
 'use server';
 
+import { headers } from 'next/headers';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getSessionUser, hasRequiredRole } from '@/lib/session';
-import { createSupabaseServerClient } from '@/lib/supabase-server';
-import { appUrl } from '@/lib/env';
+import { getAletCloudPool } from '@/lib/aletcloud-db';
+import { betterAuthServer } from '@/lib/better-auth';
 
 const accountPath = '/admin/account';
 
@@ -37,20 +38,13 @@ export async function updateAdminProfile(formData: FormData) {
     }
   }
 
-  const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase.from('profiles').update({
-    full_name: fullName,
-    country: country || null,
-    timezone: timezone || null,
-    short_bio: shortBio || null,
-    website,
-    updated_at: new Date().toISOString()
-  }).eq('id', session.profileId).select('id').maybeSingle();
-
-  if (error || !data) {
-    console.error('[admin-account] Profile update failed:', error);
-    redirect(accountPath + '?error=save');
-  }
+  const result = await getAletCloudPool().query(
+    `UPDATE public.profiles SET full_name = $1, country = $2, timezone = $3,
+       short_bio = $4, website = $5, updated_at = now()
+     WHERE id = $6 RETURNING id`,
+    [fullName, country || null, timezone || null, shortBio || null, website, session.profileId]
+  );
+  if (result.rowCount !== 1) redirect(accountPath + '?error=save');
 
   revalidatePath('/admin');
   revalidatePath(accountPath);
@@ -60,25 +54,12 @@ export async function updateAdminProfile(formData: FormData) {
 export async function requestAdminEmailChange(formData: FormData) {
   await requireAdmin();
   const email = String(formData.get('email') || '').trim().toLowerCase();
-  if (!email || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (!email || email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
     redirect(accountPath + '?error=email');
   }
-
-  const supabase = await createSupabaseServerClient();
-  const { data: { user }, error: userError } = await supabase.auth.getUser();
-  if (userError || !user) redirect('/admin/login');
-  if (email === (user.email || '').toLowerCase()) redirect(accountPath + '?error=email-unchanged');
-
-  const { error } = await supabase.auth.updateUser(
-    { email },
-    { emailRedirectTo: appUrl ? appUrl + '/auth/callback?next=/admin/account' : undefined }
-  );
-  if (error) {
-    console.error('[admin-account] Email change request failed:', { code: error.code, status: error.status });
-    redirect(accountPath + '?error=email-update');
-  }
-
-  redirect(accountPath + '?email-pending=1');
+  // Email changes must remain disabled until the new mail provider is configured
+  // to verify the new address before updating Better Auth and profiles together.
+  redirect(accountPath + '?error=email-change-unavailable');
 }
 
 export async function changeAdminPassword(formData: FormData) {
@@ -92,20 +73,13 @@ export async function changeAdminPassword(formData: FormData) {
   if (password !== confirmPassword) redirect(accountPath + '?error=password-mismatch');
   if (password === currentPassword) redirect(accountPath + '?error=password-unchanged');
 
-  const supabase = await createSupabaseServerClient();
-  const { data: { user }, error: userError } = await supabase.auth.getUser();
-  if (userError || !user?.email) redirect('/admin/login');
-
-  const { error: reauthError } = await supabase.auth.signInWithPassword({
-    email: user.email,
-    password: currentPassword
-  });
-  if (reauthError) redirect(accountPath + '?error=current-password');
-
-  const { error } = await supabase.auth.updateUser({ password });
-  if (error) {
-    console.error('[admin-account] Password update failed:', { code: error.code, status: error.status });
-    redirect(accountPath + '?error=password-update');
+  try {
+    await betterAuthServer.api.changePassword({
+      body: { currentPassword, newPassword: password, revokeOtherSessions: true },
+      headers: await headers()
+    });
+  } catch {
+    redirect(accountPath + '?error=current-password');
   }
 
   revalidatePath(accountPath);
