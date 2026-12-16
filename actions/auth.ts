@@ -4,7 +4,7 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { createUserProfile, getProfileByEmail } from '@/lib/store';
 import { registerSchema } from '@/lib/validation';
-import { clearSessionUser, getSessionUser, setSessionUser } from '@/lib/session';
+import { clearSessionUser, setSessionUser } from '@/lib/session';
 import { betterAuthServer } from '@/lib/better-auth';
 import { getAletCloudPool } from '@/lib/aletcloud-db';
 import { appUrl } from '@/lib/env';
