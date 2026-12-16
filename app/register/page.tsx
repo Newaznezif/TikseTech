@@ -14,6 +14,7 @@ const errors: Record<string, string> = {
     "registration-failed": "We could not create your account. Check the details and try again.",
     "profile-setup": "Your sign-in account was created, but profile setup did not finish. Contact support before registering again.",
     "server-configuration": "Registration is temporarily unavailable because the platform is missing a required server configuration.",
+    "registration-unavailable": "New account registration is temporarily paused while secure email verification is configured. Existing accounts can still sign in.",
     "oauth-unavailable": "Google/GitHub sign-in is not configured yet or is temporarily unavailable. Use email registration or try again later.",
     "oauth-failed": "Google/GitHub sign-in could not be completed. Try again or use email registration."
 };
