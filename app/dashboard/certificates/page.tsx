@@ -23,18 +23,12 @@ export default async function MyCertificatesPage() {
     [session.profileId]
   );
   const rows = certificates || [];
-    const programIds = [...new Set(rows.map(item => item.program_id))];
-    const admin = getSupabaseAdminClient();
-    const { data: templates } = admin && programIds.length
-        ? await admin.from('certificate_templates').select('program_id,issuer_name').in('program_id', programIds)
-        : { data: [] as { program_id: string; issuer_name: string }[] };
-    const issuerByProgram = new Map((templates || []).map(item => [item.program_id, item.issuer_name]));
     return <main className="container-shell py-10 sm:py-12">
         <div className="mx-auto max-w-5xl">
             <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[0.2em] text-blue-700">Your achievements</p><h1 className="mt-2 text-3xl font-black text-slate-950">My Certificates</h1><p className="mt-2 text-sm text-slate-600">Your issued credentials, permanent verification links, and downloadable PDFs.</p></div><Link href="/dashboard" className="text-sm font-semibold text-blue-700 underline">Back to dashboard</Link></div>
             <div className="mt-7 grid gap-4 md:grid-cols-2">
                 {rows.map(certificate => {
-                    const program = Array.isArray(certificate.programs) ? certificate.programs[0] : certificate.programs;
+                    const program = { title: certificate.program_title };
                     const issuer = certificate.issuer_name || 'TIKSE TECH';
                     const verificationUrl = appUrl + '/certificates/verify/' + certificate.verification_code;
                     const active = certificate.status === 'ACTIVE';
