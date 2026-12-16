@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { updateOwnProfile } from "@/actions/profile";
 import { getSessionUser } from "@/lib/session";
-import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { getAletCloudPool } from "@/lib/aletcloud-db";
 import { SectionLoadState } from "@/components/section-load-state";
 
 export const metadata = { title: "My Profile | TIKSE TECH" };
