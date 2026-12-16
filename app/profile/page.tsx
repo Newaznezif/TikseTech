@@ -23,12 +23,19 @@ export default async function ProfilePage({ searchParams }: { searchParams?: Pro
   const session = await getSessionUser();
   if (!session) redirect("/login?next=/profile");
   const params = searchParams ? await searchParams : {};
-  const supabase = await createSupabaseServerClient();
-  const { data: profile, error } = await supabase.from("profiles")
-    .select("full_name,email,country,timezone,short_bio,education,experience,skills,github,linkedin,portfolio,website,participant_number")
-    .eq("id", session.profileId).maybeSingle();
-  if (error || !profile) {
-    console.error("[participant-profile] Profile query failed:", error);
+  let profile: any = null;
+  try {
+    const { rows } = await getAletCloudPool().query(
+      `SELECT full_name,email,country,timezone,short_bio,education,experience,skills,
+              github,linkedin,portfolio,website,participant_number
+       FROM public.profiles WHERE id = $1 LIMIT 1`,
+      [session.profileId]
+    );
+    profile = rows[0] || null;
+  } catch (error) {
+    console.error('[participant-profile] PostgreSQL profile query failed:', error);
+  }
+  if (!profile) {
     return <main className="container-shell py-10 sm:py-12"><div className="mx-auto max-w-4xl"><h1 className="text-3xl font-black tracking-tight text-slate-950">Profile</h1><SectionLoadState title="Profile information is unavailable" message="Your profile page is available, but your account details could not be retrieved. Your saved profile has not been changed. Reload this section or contact support." href="/profile" linkLabel="Reload profile" /></div></main>;
   }
   const selectedSkills = Array.isArray(profile.skills) ? profile.skills : [];
