@@ -73,7 +73,7 @@ Never add a password or complete connection string to this document.
 Project ref: qmuzbdvbteuocdudhapg
 Project status previously confirmed healthy; source project remains active.
 
-### Application table counts observed on 2026-12-14
+### Application table counts observed on 2026-12-16
 
 | Table | Rows |
 |---|---:|
@@ -118,7 +118,7 @@ All three buckets are private:
 - `certificate-assets`: 2 MiB maximum; PNG, JPEG, WebP.
 - `challenge-pdfs`: 10 MiB maximum; PDF.
 
-Bucket objects, storage policies, signed URL behavior, and actual object counts still need inventory and migration. AletCloud Object Storage is a separate task; database migration alone does not move files.
+A read-only inventory completed on 2026-12-16: 0 objects in `assignment-submissions`, 8 objects / 1,011,920 bytes in `certificate-assets`, and 1 object / 122,404 bytes in `challenge-pdfs` (9 objects / 1,134,324 bytes total). All buckets are private. Object migration remains pending; database migration alone does not move files.
 
 ### Supabase migrations and database features
 
@@ -198,7 +198,7 @@ References reviewed on 2026-12-14:
 The Supabase table metadata tool's displayed row estimates/counts differed from direct SQL COUNT(*) results in the same audit session. The SQL COUNT(*) snapshot is used in the inventory table above. Re-run exact COUNT(*) queries immediately before export and after import; never use metadata row estimates as the migration acceptance test.
 
 
-## Fresh storage inventory — 2026-12-14
+## Fresh storage inventory — 2026-12-16
 
 A read-only SQL inventory of `storage.objects` and `storage.buckets` was completed:
 
