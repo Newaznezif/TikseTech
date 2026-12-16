@@ -21,7 +21,7 @@ export function hasRequiredRole(session: SessionUser | null, requiredRoles: stri
 
 /** Resolve the verified Better Auth identity and authoritative application role. */
 export async function getSessionUser(): Promise<SessionUser | null> {
-    if (process.env.DATABASE_URL && process.env.BETTER_AUTH_SECRET && process.env.BETTER_AUTH_URL) {
+    if (process.env.DATABASE_URL && process.env.BETTER_AUTH_SECRET && process.env.BETTER_AUTH_URL && process.env.USE_LOCAL_STORE !== 'true' && process.env.NODE_ENV !== 'test') {
         try {
             const session = await betterAuthServer.api.getSession({ headers: await headers() });
             if (!session?.user?.id) return null;
