@@ -28,7 +28,7 @@ export default async function AdminReportsPage() {
                 <div>
                     <p className="text-xs font-bold uppercase tracking-[0.22em] text-blue-700">Platform intelligence</p>
                     <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">Reports & analytics</h1>
-                    <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Operational reporting generated from current Supabase records. No sample or estimated figures are included.</p>
+                    <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Operational reporting generated from current PostgreSQL records. No sample or estimated figures are included.</p>
                 </div>
                 <a href="/admin/reports/export" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-slate-950 px-4 py-3 text-sm font-bold text-white transition hover:bg-blue-700">
                     <Download className="h-4 w-4" aria-hidden="true" /> Export CSV
