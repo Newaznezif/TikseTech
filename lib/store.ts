@@ -270,7 +270,9 @@ export async function saveStore(data: AppData) {
 
 
 function isLocalStoreEnabled() {
-    return process.env.USE_LOCAL_STORE === 'true' || process.env.NODE_ENV === 'test';
+    if (process.env.USE_LOCAL_STORE === 'true') return true;
+    if (process.env.USE_LOCAL_STORE === 'false') return false;
+    return process.env.NODE_ENV === 'test';
 }
 
 async function withPostgresFallback<T>(context: string, operation: () => Promise<T>, fallback: () => Promise<T>): Promise<T> {
