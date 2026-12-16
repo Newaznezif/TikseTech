@@ -9,9 +9,10 @@ import {
 import { getAletCloudPool } from '@/lib/aletcloud-db';
 import { randomUUID } from 'node:crypto';
 
-process.env.USE_LOCAL_STORE = 'false';
+const integrationEnabled = process.env.PG_INTEGRATION === 'true';
+if (integrationEnabled) process.env.USE_LOCAL_STORE = 'false';
 
-describe('PostgreSQL store integration', () => {
+describe.skipIf(!integrationEnabled)('PostgreSQL store integration', () => {
     const profileId = randomUUID();
     const programSlug = 'ci-pg-store-' + randomUUID().slice(0, 8);
     let programId = '';
