@@ -1,7 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { updateRecoveredPassword } from '@/actions/auth';
-import { getSessionUser } from '@/lib/session';
 
 export const metadata = { title: 'Choose a new password | TIKSE TECH' };
 
@@ -9,13 +8,14 @@ const errors: Record<string, string> = {
   'weak-password': 'Use a password with at least 8 characters.',
   'password-mismatch': 'The passwords do not match. Enter them again.',
   unavailable: 'Password updates are temporarily unavailable.',
-  'update-failed': 'The password could not be updated. Request a fresh recovery link and try again.'
+  'update-failed': 'The password could not be updated. Request a fresh recovery link and try again.',
+  'link-invalid': 'That recovery link is invalid, expired, or has already been used. Request a new one.'
 };
 
-export default async function UpdatePasswordPage({ searchParams }: { searchParams?: Promise<{ error?: string }> }) {
+export default async function UpdatePasswordPage({ searchParams }: { searchParams?: Promise<{ error?: string; token?: string }> }) {
   const params = searchParams ? await searchParams : {};
-  const session = await getSessionUser();
-  if (!session) redirect('/forgot-password?error=session-expired');
+  const token = params.token || '';
+  if (!token) redirect('/forgot-password?error=session-expired');
 
   return (
     <main className="min-h-[calc(100vh-5rem)] bg-slate-100 px-4 py-14">
@@ -26,6 +26,7 @@ export default async function UpdatePasswordPage({ searchParams }: { searchParam
         <p className="mt-3 text-sm leading-6 text-slate-600">Set a new password for your TIKSE TECH account. Use at least 8 characters.</p>
         {params.error && errors[params.error] ? <p role="alert" className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{errors[params.error]}</p> : null}
         <form action={updateRecoveredPassword} className="mt-7 space-y-4">
+          <input type="hidden" name="token" value={token} />
           <div><label htmlFor="new-password" className="mb-2 block text-sm font-semibold text-slate-700">New password</label><input id="new-password" name="password" type="password" autoComplete="new-password" minLength={8} required className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 outline-none focus:border-blue-600 focus:bg-white" /></div>
           <div><label htmlFor="confirm-password" className="mb-2 block text-sm font-semibold text-slate-700">Confirm new password</label><input id="confirm-password" name="confirmPassword" type="password" autoComplete="new-password" minLength={8} required className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 outline-none focus:border-blue-600 focus:bg-white" /></div>
           <button type="submit" className="w-full rounded-xl bg-blue-700 px-4 py-3.5 text-sm font-bold text-white hover:bg-blue-800">Update password</button>
